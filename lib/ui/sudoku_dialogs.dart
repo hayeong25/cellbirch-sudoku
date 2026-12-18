@@ -31,116 +31,87 @@ class SudokuChoiceDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Dialog(
     insetPadding: const EdgeInsets.all(8),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 384),
-      child: SingleChildScrollView(
-        key: ValueKey(title),
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 4,
-          children: [
-            Semantics(
-              header: true,
-              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
-            ),
-            Wrap(
-              spacing: 4,
-              children: [
-                TextButton(
-                  style: sudokuChoiceButtonStyle,
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Cancel'),
-                ),
-                if (extraAction case final action?) action,
-              ],
-            ),
-            child,
-          ],
-        ),
+    constraints: const BoxConstraints(maxWidth: 384),
+    child: SingleChildScrollView(
+      key: ValueKey(title),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+          ),
+          Wrap(
+            spacing: 4,
+            children: [
+              _choice('Cancel', () => Navigator.pop(context)),
+              ?extraAction,
+            ],
+          ),
+          child,
+        ],
       ),
     ),
   );
 }
 
-Future<bool?> showResetDialog(BuildContext context, {Offset? anchorPoint}) =>
-    _showNewPuzzleConfirmation(
-      context,
-      title: 'Discard saved progress?',
-      message: 'Your current puzzle progress will be lost.',
-      anchorPoint: anchorPoint,
-    );
-
-Future<bool?> _showNewPuzzleConfirmation(
+Future<int?> showSudokuCellPicker(
   BuildContext context, {
-  required String title,
-  required String message,
-  Offset? anchorPoint,
-}) => showDialog<bool>(
-  context: context,
-  anchorPoint: anchorPoint,
-  builder: (dialogContext) => AlertDialog(
-    scrollable: true,
-    title: Text(title),
-    content: Text(message),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(dialogContext).pop(false),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.of(dialogContext).pop(true),
-        child: const Text('Start new puzzle'),
-      ),
-    ],
-  ),
-);
-
-Future<void> showPrivacyDialog(
-  BuildContext context, {
-  Offset? anchorPoint,
-}) async {
-  final isIos = Theme.of(context).platform == TargetPlatform.iOS;
-  final removal = isIos
-      ? 'You can remove them by uninstalling the app.'
-      : 'You can remove them by clearing the app’s storage in Settings or uninstalling it.';
-  final storeName = isIos ? 'The App Store' : 'Google Play';
-  final showLicenses = await showDialog<bool>(
+  required Offset? anchorPoint,
+  required int? selected,
+  required String Function(int) describe,
+  required String Function(int) label,
+}) {
+  int? row;
+  return showDialog<int>(
     context: context,
     anchorPoint: anchorPoint,
-    builder: (dialogContext) => AlertDialog(
-      scrollable: true,
-      title: const Text('Privacy Policy'),
-      content: Text(
-        'This app works offline without an account, ads, or analytics. '
-        'It does not collect or send personal data.\n\n'
-        'Your puzzle progress, notes, and undo history are stored on this device. '
-        '$removal\n\n'
-        '$storeName handles purchases separately.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('Open source licenses'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
-          child: const Text('Close'),
-        ),
-      ],
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) {
+        final current = row;
+        Widget choiceAt(int column) {
+          if (current == null) {
+            return _choice(
+              'Row ${column + 1}',
+              () => setState(() => row = column),
+            );
+          }
+          final index = current * 9 + column;
+          return Semantics(
+            selected: selected == index,
+            child: _choice(
+              'Column ${column + 1} · ${describe(index)}',
+              () => Navigator.pop(context, index),
+              spoken: label(index),
+            ),
+          );
+        }
+
+        return SudokuChoiceDialog(
+          title: current == null
+              ? 'Choose a row'
+              : 'Choose a column in row ${current + 1}',
+          extraAction: current == null
+              ? null
+              : _choice('Change row', () => setState(() => row = null)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: List.generate(9, choiceAt),
+          ),
+        );
+      },
     ),
   );
-
-  if (showLicenses == true && context.mounted) {
-    await showDialog<void>(
-      context: context,
-      anchorPoint: anchorPoint,
-      builder: (dialogContext) => const Dialog.fullscreen(
-        child: LicensePage(applicationName: 'Sudoku'),
-      ),
-    );
-  }
 }
+
+Widget _choice(String text, VoidCallback action, {String? spoken}) =>
+    TextButton(
+      style: sudokuChoiceButtonStyle,
+      onPressed: action,
+      child: Text(text, semanticsLabel: spoken),
+    );
 
 Future<bool?> _showAlert(
   BuildContext context,
@@ -172,6 +143,15 @@ Future<bool?> _showAlert(
   ),
 );
 
+Future<bool?> showResetDialog(BuildContext context, {Offset? anchorPoint}) =>
+    showSudokuConfirmation(
+      context,
+      title: 'Discard saved progress?',
+      message: 'Your current puzzle progress will be lost.',
+      confirmLabel: 'Start new puzzle',
+      anchorPoint: anchorPoint,
+    );
+
 Future<bool?> showSudokuConfirmation(
   BuildContext context, {
   required String title,
@@ -182,3 +162,35 @@ Future<bool?> showSudokuConfirmation(
 }) => _showAlert(context, anchorPoint, title, message, [
   ('Cancel', cancelResult),
 ], confirmLabel: confirmLabel);
+
+Future<void> showPrivacyDialog(
+  BuildContext context, {
+  Offset? anchorPoint,
+}) async {
+  final isIos = Theme.of(context).platform == TargetPlatform.iOS;
+  final removal = isIos
+      ? 'You can remove them by uninstalling the app.'
+      : 'You can remove them by clearing the app’s storage in Settings or uninstalling it.';
+  final storeName = isIos ? 'The App Store' : 'Google Play';
+  final showLicenses = await _showAlert(
+    context,
+    anchorPoint,
+    'Privacy Policy',
+    'This app works offline without an account, ads, or analytics. '
+        'It does not collect or send personal data.\n\n'
+        'Your puzzle progress, notes, and undo history are stored on this device. '
+        '$removal\n\n'
+        '$storeName handles purchases separately.',
+    [('Open source licenses', true), ('Close', null)],
+  );
+
+  if (showLicenses == true && context.mounted) {
+    await showDialog<void>(
+      context: context,
+      anchorPoint: anchorPoint,
+      builder: (dialogContext) => const Dialog.fullscreen(
+        child: LicensePage(applicationName: 'Sudoku'),
+      ),
+    );
+  }
+}

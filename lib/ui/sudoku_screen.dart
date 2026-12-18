@@ -260,80 +260,23 @@ class SudokuScreen extends StatelessWidget {
     Set<int> conflicts,
     Set<int> wrong,
   ) async {
-    int? row;
-    final selectedCell = state.selectedCell;
-    final cell = await showDialog<int>(
-      context: context,
-      anchorPoint: sudokuDialogAnchor(
-        Navigator.of(context, rootNavigator: true).context,
-      ),
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final chosenRow = row;
-          return SudokuChoiceDialog(
-            title: chosenRow == null
-                ? 'Choose a row'
-                : 'Choose a column in row ${chosenRow + 1}',
-            extraAction: chosenRow == null
-                ? null
-                : TextButton(
-                    style: sudokuChoiceButtonStyle,
-                    onPressed: () => setDialogState(() => row = null),
-                    child: const Text('Change row'),
-                  ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var position = 0; position < 9; position++)
-                  if (chosenRow == null)
-                    TextButton(
-                      style: sudokuChoiceButtonStyle,
-                      onPressed: () => setDialogState(() => row = position),
-                      child: Text('Row ${position + 1}'),
-                    )
-                  else
-                    _columnChoice(
-                      dialogContext,
-                      game,
-                      chosenRow * 9 + position,
-                      selectedCell,
-                      conflicts,
-                      wrong,
-                    ),
-              ],
-            ),
-          );
-        },
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final cell = await showSudokuCellPicker(
+      context,
+      anchorPoint: sudokuDialogAnchor(navigator.context),
+      selected: state.selectedCell,
+      describe: (index) => _cellDescription(game, index),
+      label: (index) => _cellLabel(
+        game,
+        index,
+        conflict: conflicts.contains(index),
+        wrong: wrong.contains(index),
       ),
     );
     if (cell != null && context.mounted) {
       await controller.select(cell, state.session);
     }
   }
-
-  Widget _columnChoice(
-    BuildContext context,
-    SudokuGame game,
-    int index,
-    int? selectedCell,
-    Set<int> conflicts,
-    Set<int> wrong,
-  ) => Semantics(
-    selected: index == selectedCell,
-    child: TextButton(
-      style: sudokuChoiceButtonStyle,
-      onPressed: () => Navigator.pop(context, index),
-      child: Text(
-        'Column ${index % 9 + 1} · ${_cellDescription(game, index)}',
-        semanticsLabel: _cellLabel(
-          game,
-          index,
-          conflict: conflicts.contains(index),
-          wrong: wrong.contains(index),
-        ),
-      ),
-    ),
-  );
 
   Widget _header(
     BuildContext context,
