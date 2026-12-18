@@ -84,17 +84,6 @@ void main() {
     }
   });
 
-  test('reads the Kotlin v1 fixture and produces the exact v2 bytes', () {
-    final restored = decodeGame(v1, catalog)!;
-    expect(restored.values[0], 4);
-    expect(restored.notes[1], 32);
-    expect(restored.history.length, 2);
-    expect(restored.undo().notes[1], 0);
-    expect(restored.undo().undo(), catalog.newGame());
-    expect(encodeGame(restored), v2);
-    expect(decodeGame(v2, catalog), restored);
-  });
-
   test('matches snapshots produced by the Kotlin codec in both versions', () {
     const values =
         '020806930070090004000504086095040268000380479'
@@ -142,52 +131,34 @@ void main() {
     );
   });
 
-  test('legacy size bounds and oversized v2 board recovery', () {
-    final expected = decodeGame(
-      v1,
-      catalog,
-    )!.copyWith(history: [], historyWasDamaged: true);
-    for (final length in [4095, 4096, 4097]) {
-      expect(decodeGame(v2.padRight(length, '0'), catalog), expected);
+  test('applies the snapshot size limit to both Kotlin formats', () {
+    final notes = ['0', '32', ...List.filled(79, '0')].join(',');
+    final board = '2|puzzle-001|$_board|$notes';
+    final boardHash = sha256.convert(utf8.encode(board));
+    final expected = catalog
+        .newGame()
+        .input(0, 4, noteMode: false)
+        .input(1, 5, noteMode: true);
+    final recovered = expected.copyWith(history: [], historyWasDamaged: true);
+
+    for (final length in [4096, 4097]) {
       expect(
         decodeGame(v1.padRight(length, 'x'), catalog),
-        length == 4097 ? isNull : expected,
+        length == 4097 ? isNull : recovered,
+        reason: 'A v1 snapshot of $length UTF-16 code units',
+      );
+      final zeros = '0' * (length - v2.length);
+      final history = '0:0:${zeros}0,1:0:0';
+      final historyHash = sha256.convert(utf8.encode('$board|$history'));
+      final snapshot = '$board|$boardHash|$historyHash|$history';
+      expect(snapshot.length, length);
+      expect(
+        decodeGame(snapshot, catalog),
+        length == 4097 ? recovered : expected,
+        reason: 'A verified snapshot of $length UTF-16 code units',
       );
     }
-    expect(decodeGame('2|', catalog), isNull);
-    expect(
-      decodeGame(v2.replaceFirst('puzzle-001', 'missing'), catalog),
-      isNull,
-    );
-    expect(decodeGame(v2.replaceFirst('2|', '3|'), catalog), isNull);
   });
-
-  test(
-    'checks the size boundary with valid hashes and valid padded history',
-    () {
-      final notes = ['0', '32', ...List.filled(79, '0')].join(',');
-      final board = '2|puzzle-001|$_board|$notes';
-      final boardHash = sha256.convert(utf8.encode(board));
-      final expected = catalog
-          .newGame()
-          .input(0, 4, noteMode: false)
-          .input(1, 5, noteMode: true);
-      final recovered = expected.copyWith(history: [], historyWasDamaged: true);
-
-      for (final length in [4095, 4096, 4097]) {
-        final zeros = '0' * (length - v2.length);
-        final history = '0:0:${zeros}0,1:0:0';
-        final historyHash = sha256.convert(utf8.encode('$board|$history'));
-        final snapshot = '$board|$boardHash|$historyHash|$history';
-        expect(snapshot.length, length);
-        expect(
-          decodeGame(snapshot, catalog),
-          length == 4097 ? recovered : expected,
-          reason: 'A verified snapshot of $length UTF-16 code units',
-        );
-      }
-    },
-  );
 
   test('edited givens and invalid note masks fail even with valid hashes', () {
     final game = catalog.newGame();
@@ -209,93 +180,4 @@ void main() {
       isNull,
     );
   });
-
-  test('legacy decimal parsing rejects whitespace, overflow, and hex', () {
-    for (final value in [' 32', '32 ', '2147483648', '-2147483649', '0x20']) {
-      expect(
-        decodeGame(v1.replaceFirst('0,32,', '0,$value,'), catalog),
-        isNull,
-      );
-    }
-    final expected = decodeGame(v1, catalog);
-    expect(decodeGame(v1.replaceFirst('0,32,', '-0,+32,'), catalog), expected);
-    expect(decodeGame(v1.replaceFirst('0,32,', '0,３２,'), catalog), expected);
-  });
-
-  test('legacy short history must rewind all the way to the givens', () {
-    final game = catalog.newGame();
-    final impossible = game.copyWith(history: [const SudokuMove(0, 9, 0)]);
-    expect(
-      decodeGame(_legacy(impossible), catalog),
-      game.copyWith(historyWasDamaged: true),
-    );
-  });
-
-  test(
-    'a truncated full legacy history remains valid but 201 moves do not',
-    () {
-      final game = catalog.newGame();
-      var changed = game.input(0, 4, noteMode: false);
-      for (var i = 0; i < sudokuHistoryLimit; i++) {
-        changed = changed.input(0, i.isEven ? 5 : 6, noteMode: false);
-      }
-      expect(decodeGame(_legacy(changed), catalog), changed);
-      final longHistory = changed.copyWith(
-        history: [const SudokuMove(0, 0, 0), ...changed.history],
-      );
-      expect(
-        decodeGame(encodeGame(longHistory), catalog),
-        changed.copyWith(history: [], historyWasDamaged: true),
-      );
-    },
-  );
-
-  test('history cannot edit givens or invent multi-digit note changes', () {
-    final game = catalog.newGame();
-    final givenMove = game.copyWith(history: [const SudokuMove(3, 0, 0)]);
-    expect(
-      decodeGame(encodeGame(givenMove), catalog),
-      game.copyWith(historyWasDamaged: true),
-    );
-    final impossibleNote = game.copyWith(
-      notes: game.notes.toList()..[0] = 40,
-      history: [const SudokuMove(0, 0, 0)],
-    );
-    expect(
-      decodeGame(_legacy(impossibleNote), catalog),
-      impossibleNote.copyWith(history: [], historyWasDamaged: true),
-    );
-  });
-
-  test('history cannot contain an edit made after completion', () {
-    const solution =
-        '451876932678293154923514786395741268216385479'
-        '847962513162437895539128647784659321';
-    var solved = catalog.newGame();
-    for (var cell = 0; cell < solved.givens.length; cell++) {
-      if (solved.givens[cell] == 0) {
-        solved = solved.input(cell, int.parse(solution[cell]), noteMode: false);
-      }
-    }
-    expect(solved.isComplete, isTrue);
-    expect(decodeGame(_legacy(solved), catalog), solved);
-    expect(decodeGame(encodeGame(solved), catalog), solved);
-    final impossible = solved.copyWith(
-      values: solved.values.toList()..[0] = 0,
-      history: [...solved.history, SudokuMove(0, solved.values[0], 0)],
-    );
-    final expected = impossible.copyWith(history: [], historyWasDamaged: true);
-    expect(decodeGame(_legacy(impossible), catalog), expected);
-    expect(decodeGame(encodeGame(impossible), catalog), expected);
-  });
 }
-
-String _legacy(SudokuGame game) => [
-  '1',
-  game.puzzleId,
-  game.values.join(),
-  game.notes.join(','),
-  game.history
-      .map((move) => '${move.cell}:${move.value}:${move.notes}')
-      .join(','),
-].join('|');

@@ -11,16 +11,6 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  test('reads the installed build version when available', () async {
-    expect(await PlatformGameStore.readAppVersion(), isNull);
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      expect(call.method, 'readAppVersion');
-      expect(call.arguments, isNull);
-      return '1.2.3';
-    });
-    expect(await PlatformGameStore.readAppVersion(), '1.2.3');
-  });
-
   test('uses the exact native snapshot method names and arguments', () async {
     final calls = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async {

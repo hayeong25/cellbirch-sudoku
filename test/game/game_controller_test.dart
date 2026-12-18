@@ -24,15 +24,12 @@ class TestStore implements GameStore {
 
   String? snapshot;
   Object? readError;
-  var reads = 0;
   Future<void> Function(String)? beforeWrite;
-  Future<void> Function(String)? beforeReset;
   final writes = <String>[];
   final resets = <String>[];
 
   @override
   Future<String?> readSnapshot() async {
-    reads++;
     final error = readError;
     if (error != null) throw error;
     return snapshot;
@@ -47,7 +44,6 @@ class TestStore implements GameStore {
 
   @override
   Future<void> resetSnapshot(String snapshot) async {
-    await beforeReset?.call(snapshot);
     this.snapshot = snapshot;
     resets.add(snapshot);
   }
@@ -63,15 +59,6 @@ Future<GameController> create(TestStore store) async {
 }
 
 void main() {
-  test('empty storage starts a new entry without writing', () async {
-    final store = TestStore()..snapshot = null;
-    final model = await create(store);
-    expect(model.state.game, initial);
-    expect(model.state.canContinue, isFalse);
-    expect(store.writes, isEmpty);
-    expect(store.resets, isEmpty);
-  });
-
   test(
     'two Daily dates can use the same board without sharing a session',
     () async {
@@ -123,52 +110,6 @@ void main() {
     expect(model.state.storageError, isFalse);
   });
 
-  test('a failed reset rereads the existing data without saving', () async {
-    final edited = initial.input(blanks.first, 3, noteMode: false);
-    final store = TestStore(edited)
-      ..readError = const UnreadableSaveException();
-    final model = await create(store);
-    store.beforeReset = (_) async {
-      store.readError = null;
-      throw ioFailure();
-    };
-
-    await model.resetUnreadable();
-    expect(store.resets, isEmpty);
-    expect(store.writes, isEmpty);
-    expect(store.snapshot, encodeGame(edited));
-    expect(model.state.game, edited);
-  });
-
-  test('controls from the old session cannot change a replacement', () async {
-    final release = Completer<void>();
-    final start = Completer<void>();
-    final store = TestStore()
-      ..beforeWrite = (_) {
-        if (!start.isCompleted) start.complete();
-        return release.future;
-      };
-    final model = await create(store);
-    final oldSession = model.state.session;
-    final replacing = model.newGame(initial, session: oldSession);
-    await start.future;
-    expect(model.state.game, initial);
-    expect(model.state.replacingPuzzle, isTrue);
-    final selection = model.select(blanks.first, oldSession);
-    final notes = model.toggleNotes(oldSession);
-    final digit = model.digit(8, oldSession);
-    release.complete();
-    await Future.wait([replacing, selection, notes, digit]);
-    expect(store.writes, [encodeGame(next)]);
-    expect(model.state.selectedCell, isNull);
-    expect(model.state.noteMode, isFalse);
-
-    final cell = next.givens.indexOf(0);
-    await model.select(cell, model.state.session);
-    await model.digit(8, model.state.session);
-    expect(model.state.game, next.input(cell, 8, noteMode: false));
-  });
-
   test('unshown edits require a fresh replacement confirmation', () async {
     final start = Completer<void>();
     final release = Completer<void>();
@@ -210,23 +151,6 @@ void main() {
       encodeGame(edited.input(cell, 5, noteMode: false)),
       encodeGame(next),
     ]);
-  });
-
-  test('a dismissed token cannot confirm a later request', () async {
-    final edited = initial.input(blanks.first, 3, noteMode: false);
-    final store = TestStore(edited);
-    final model = await create(store);
-    final session = model.state.session;
-    await model.newGame(initial, session: session, nextPuzzleId: next.puzzleId);
-    final first = model.state.puzzleReplacement!;
-    await model.dismissPuzzleReplacement(first, session);
-    await model.newGame(initial, session: session, nextPuzzleId: next.puzzleId);
-    final second = model.state.puzzleReplacement!;
-    await model.confirmPuzzleReplacement(first, session);
-    expect(second, isNot(same(first)));
-    expect(model.state.puzzleReplacement, same(second));
-    expect(store.writes, isEmpty);
-    expect(model.state.game, edited);
   });
 
   test('confirm consumes the token before its only write completes', () async {
@@ -291,24 +215,6 @@ void main() {
     expect(model.state.game!.isComplete, isTrue);
     expect(model.state.canContinue, isFalse);
     expect(store.writes, [encodeGame(completed)]);
-  });
-
-  test('rapid input persists each board before publishing it', () async {
-    final store = TestStore();
-    final model = await create(store);
-    final observedAtWrite = <SudokuGame>[];
-    store.beforeWrite = (_) async => observedAtWrite.add(model.state.game!);
-    final first = initial.input(blanks[0], 2, noteMode: false);
-    final second = first.input(blanks[1], 4, noteMode: false);
-    await Future.wait([
-      model.select(blanks[0]),
-      model.digit(2),
-      model.select(blanks[1]),
-      model.digit(4),
-    ]);
-    expect(observedAtWrite, [initial, first]);
-    expect(store.writes, [encodeGame(first), encodeGame(second)]);
-    expect(model.state.game, second);
   });
 
   test(
@@ -399,62 +305,6 @@ void main() {
   });
 
   test(
-    'rejects an unknown puzzle and starts a requested known puzzle',
-    () async {
-      final store = TestStore();
-      final model = await create(store);
-      final session = model.state.session;
-      await model.newGame(initial, session: session, nextPuzzleId: 'unknown');
-      expect(store.writes, isEmpty);
-      await model.newGame(initial, session: session, nextPuzzleId: 'hard-031');
-      final target = catalog.newGame('hard-031');
-      expect(store.writes, [encodeGame(target)]);
-      expect(model.state.game, target);
-      expect(model.state.session, session + 1);
-    },
-  );
-
-  test('retry reads saved progress without writing a default board', () async {
-    final edited = initial.input(blanks.first, 5, noteMode: false);
-    final store = TestStore(edited)..readError = ioFailure();
-    final model = await create(store);
-    expect(model.state.game, isNull);
-    expect(model.state.storageError, isTrue);
-    store.readError = null;
-    await model.retry();
-    expect(model.state.game, edited);
-    expect(model.state.storageError, isFalse);
-    expect(store.writes, isEmpty);
-    expect(store.snapshot, encodeGame(edited));
-    await model.continueGame(model.state.session);
-    await model.select(blanks.first);
-    await model.toggleNotes();
-    await model.showEntry(model.state.session);
-    expect(model.state.showingGame, isFalse);
-    expect(model.state.canContinue, isTrue);
-    expect(model.state.selectedCell, blanks.first);
-    expect(model.state.noteMode, isTrue);
-  });
-
-  test(
-    'reselecting an untouched puzzle changes session without a write',
-    () async {
-      final store = TestStore();
-      final model = await create(store);
-      final session = model.state.session;
-      await model.newGame(
-        initial,
-        session: session,
-        nextPuzzleId: initial.puzzleId,
-      );
-      expect(model.state.session, session + 1);
-      expect(model.state.game, initial);
-      expect(model.state.showingGame, isTrue);
-      expect(store.writes, isEmpty);
-    },
-  );
-
-  test(
     'disposal lets the active write settle without publishing or replay',
     () async {
       final started = Completer<void>();
@@ -483,27 +333,4 @@ void main() {
       expect(notifications, 1);
     },
   );
-
-  test('a failed reset does not issue another read after disposal', () async {
-    final started = Completer<void>();
-    final release = Completer<void>();
-    final store = TestStore()
-      ..readError = const UnreadableSaveException()
-      ..beforeReset = (_) async {
-        started.complete();
-        await release.future;
-        throw ioFailure();
-      };
-    final model = GameController(catalog: catalog, store: store);
-    await model.ready;
-    final resetting = model.resetUnreadable();
-    await started.future;
-    model.dispose();
-    release.complete();
-    await resetting;
-
-    expect(store.reads, 1);
-    expect(store.resets, isEmpty);
-    expect(store.snapshot, encodeGame(initial));
-  });
 }

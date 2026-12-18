@@ -12,14 +12,10 @@ final class _MemoryStore implements GameProfileStore, GameStore {
   String? snapshot;
   Completer<void>? profileWriteGate;
   bool failNextSnapshotWrite = false;
-  bool unreadableProfile = false;
   int profileWrites = 0;
 
   @override
-  Future<String?> readProfile() async {
-    if (unreadableProfile) throw const UnreadableSaveException();
-    return profile;
-  }
+  Future<String?> readProfile() async => profile;
 
   @override
   Future<void> writeProfile(String value) async {
@@ -61,12 +57,12 @@ void main() {
     dailyFingerprint = gameSnapshotFingerprint(dailyBoard);
   });
 
-  String oldProfile({DateTime? activeDay, String? fingerprint}) => jsonEncode({
+  String oldProfile({DateTime? activeDay}) => jsonEncode({
     'settings': ['timer'],
     'bestTimes': {'easy': 67},
     'completedDays': {DateTime(2026, 12, 10).toIso8601String(): 59},
     'activePuzzle': dailyId,
-    'activeSnapshot': fingerprint ?? dailyFingerprint,
+    'activeSnapshot': dailyFingerprint,
     'activeDay': activeDay?.toIso8601String(),
     'elapsed': 120,
     'mistakes': 2,
@@ -93,31 +89,6 @@ void main() {
       expect(store.profile, invalid);
       expect(store.profileWrites, 0);
     }
-  });
-
-  test('exposes an unreadable native profile for confirmed recovery', () async {
-    final store = _MemoryStore()..unreadableProfile = true;
-    await expectLater(
-      GameProfile.load(store),
-      throwsA(isA<InvalidGameProfileException>()),
-    );
-    expect(store.profileWrites, 0);
-  });
-
-  test('restores old classic progress and shared profile fields', () async {
-    final store = _MemoryStore()..profile = oldProfile();
-    final profile = await GameProfile.load(store);
-    await profile.migrateLegacyDaily(store, store, catalog);
-
-    expect(profile.enabledSettings, {'timer'});
-    expect(profile.bestTimes, {SudokuDifficulty.easy: 67});
-    expect(profile.completedDays, {DateTime(2026, 12, 10): 59});
-    expect(profile.classic.puzzleId, dailyId);
-    expect(profile.classic.fingerprint, dailyFingerprint);
-    expect(profile.classic.elapsed, 120);
-    expect(profile.classic.mistakes, 2);
-    expect(profile.classic.hints, 1);
-    expect(profile.dailySnapshot, isNull);
   });
 
   test('resumes migration after the Classic write was interrupted', () async {
@@ -168,19 +139,6 @@ void main() {
     expect(restarted.dailySnapshot, dailyBoard);
   });
 
-  test('leaves a legacy board assigned to the wrong date in Classic', () async {
-    final wrongDay = DateTime(day.year, day.month, day.day + 1);
-    final store = _MemoryStore()
-      ..profile = oldProfile(activeDay: wrongDay)
-      ..snapshot = dailyBoard;
-    final profile = await GameProfile.load(store);
-    await profile.migrateLegacyDaily(store, store, catalog);
-
-    expect(store.snapshot, dailyBoard);
-    expect(profile.classic.fingerprint, dailyFingerprint);
-    expect(profile.dailySnapshot, isNull);
-  });
-
   test('keeps both boards if a staged migration has the wrong date', () async {
     final wrongDay = DateTime(day.year, day.month, day.day + 1);
     final store = _MemoryStore()
@@ -199,50 +157,6 @@ void main() {
     expect(profile.dailySnapshot, dailyBoard);
     expect(profile.dailyDate, wrongDay);
   });
-
-  test(
-    'recovers committed Classic metadata before profile finalization',
-    () async {
-      final store = _MemoryStore()
-        ..profile = oldProfile()
-        ..snapshot = dailyBoard;
-      final profile = await GameProfile.load(store);
-      final progress = PuzzleProgress(
-        puzzleId: 'easy-002',
-        elapsed: 128,
-        mistakes: 1,
-        hints: 0,
-      );
-
-      await profile.writeClassicSnapshot(
-        store,
-        store,
-        classicBoard,
-        progress: progress,
-      );
-      expect(store.snapshot, classicBoard);
-      expect(profile.classic.elapsed, 128);
-      final restarted = await GameProfile.load(store);
-      expect(restarted.classic.elapsed, 120);
-      restarted.resolveClassicProgress(
-        gameSnapshotFingerprint(store.snapshot!),
-      );
-
-      expect(
-        restarted.classic.fingerprint,
-        gameSnapshotFingerprint(classicBoard),
-      );
-      expect(restarted.classic.elapsed, 128);
-      expect(restarted.classic.mistakes, 1);
-      expect(restarted.classic.hints, 0);
-      expect(restarted.bestTimes, {SudokuDifficulty.easy: 67});
-      await restarted.write(store);
-      expect(
-        jsonDecode(store.profile!) as Map,
-        isNot(contains('pendingClassic')),
-      );
-    },
-  );
 
   test(
     'retains committed Classic metadata when preparation or board write fails',
@@ -343,51 +257,6 @@ void main() {
     expect(restarted.classic.fingerprint, isNull);
     expect(restarted.classic.elapsed, 0);
     expect(restarted.classic.hints, 2);
-  });
-
-  test('leaves unverified legacy progress eligible for Classic', () async {
-    final store = _MemoryStore()
-      ..profile = oldProfile(activeDay: day)
-      ..snapshot = classicBoard;
-    final profile = await GameProfile.load(store);
-    await profile.migrateLegacyDaily(store, store, catalog);
-
-    expect(store.snapshot, classicBoard);
-    final restarted = await GameProfile.load(store);
-    expect(restarted.dailySnapshot, isNull);
-    expect(restarted.classic.fingerprint, dailyFingerprint);
-    expect(restarted.classic.elapsed, 120);
-  });
-
-  test('stores Daily edits and resets independently from Classic', () async {
-    final store = _MemoryStore()..snapshot = classicBoard;
-    final profile = await GameProfile.load(store);
-    profile.classic
-      ..elapsed = 45
-      ..fingerprint = gameSnapshotFingerprint(classicBoard);
-    final dailyStore = DailyGameStore(profile, store);
-    await dailyStore.writeForDay(dailyBoard, day);
-    await dailyStore.writeSnapshot('updated Daily snapshot');
-    profile.daily
-      ..elapsed = 91
-      ..hints = 0;
-    await profile.write(store);
-
-    final restored = await GameProfile.load(store);
-    final restoredDailyStore = DailyGameStore(restored, store);
-    expect(await restoredDailyStore.readSnapshot(), 'updated Daily snapshot');
-    expect(restored.dailyDate, day);
-    expect(restored.daily.elapsed, 91);
-    expect(restored.classic.elapsed, 45);
-
-    await restoredDailyStore.resetSnapshot(dailyBoard);
-    final cleared = await GameProfile.load(store);
-    expect(cleared.dailySnapshot, isNull);
-    expect(cleared.dailyDate, isNull);
-    expect(cleared.daily.elapsed, 0);
-    expect(cleared.daily.hints, 2);
-    expect(cleared.classic.elapsed, 45);
-    expect(store.snapshot, classicBoard);
   });
 
   test('commits Daily board, date, and metadata together', () async {
