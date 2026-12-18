@@ -37,44 +37,33 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 scope.launch {
                     try {
-                        val arguments = call.arguments
-                        when (call.method) {
-                            "readAppVersion" -> result.success(
-                                packageManager.getPackageInfo(packageName, 0).versionName
-                            )
+                        val response = when (call.method) {
+                            "readAppVersion" -> packageManager.getPackageInfo(packageName, 0).versionName
                             "readSnapshot" -> {
-                                if (arguments == null) {
-                                    result.success(store.readSnapshot())
-                                } else {
-                                    result.error("invalid_arguments", null, null)
+                                if (call.arguments != null) {
+                                    return@launch result.error("invalid_arguments", null, null)
                                 }
+                                store.readSnapshot()
                             }
-                            "writeSnapshot", "resetSnapshot" -> {
-                                if (arguments !is String) {
-                                    result.error("invalid_arguments", null, null)
-                                    return@launch
+                            "readProfile" -> profile.all.storedProfile()
+                            "writeSnapshot", "resetSnapshot", "writeProfile" -> {
+                                val value = call.arguments as? String
+                                    ?: return@launch result.error("invalid_arguments", null, null)
+                                when (call.method) {
+                                    "writeSnapshot" -> store.writeSnapshot(value)
+                                    "resetSnapshot" -> store.resetSnapshot(value)
+                                    else -> {
+                                        val saved = withContext(Dispatchers.IO) {
+                                            profile.edit().putString("profile", value).commit()
+                                        }
+                                        if (!saved) throw IOException("Could not save game profile")
+                                    }
                                 }
-                                if (call.method == "writeSnapshot") {
-                                    store.writeSnapshot(arguments)
-                                } else {
-                                    store.resetSnapshot(arguments)
-                                }
-                                result.success(null)
+                                null
                             }
-                            "readProfile" -> result.success(profile.all.storedProfile())
-                            "writeProfile" -> {
-                                if (arguments !is String) {
-                                    result.error("invalid_arguments", null, null)
-                                    return@launch
-                                }
-                                val saved = withContext(Dispatchers.IO) {
-                                    profile.edit().putString("profile", arguments).commit()
-                                }
-                                if (!saved) throw IOException("Could not save game profile")
-                                result.success(null)
-                            }
-                            else -> result.notImplemented()
+                            else -> return@launch result.notImplemented()
                         }
+                        result.success(response)
                     } catch (_: UnreadableSaveException) {
                         result.error("unreadable_save", null, null)
                     } catch (_: IOException) {
