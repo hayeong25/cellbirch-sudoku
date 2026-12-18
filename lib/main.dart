@@ -543,16 +543,14 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
       showPrivacyDialog(context, anchorPoint: sudokuDialogAnchor(context));
 
   void _openStats() => _openPage(
-    (onBack) => StitchStatsScreen(
-      bestTimes: _profile.bestTimes.map(
-        (difficulty, seconds) => MapEntry(difficulty, _timeLabel(seconds)),
-      ),
-      onBack: onBack,
+    (context) => StitchStatsScreen(
+      bestTimes: _timeLabels(_profile.bestTimes),
+      onBack: Navigator.of(context).pop,
     ),
   );
 
   void _openSettings() => _openPage(
-    (onBack) => StatefulBuilder(
+    (_) => StatefulBuilder(
       builder: (context, setPageState) => StitchSettingsScreen(
         version: _appVersion,
         enabled: _enabled,
@@ -573,7 +571,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
           });
           unawaited(_saveProfile(settings: true));
         },
-        onBack: onBack,
+        onBack: Navigator.of(context).pop,
         onPrivacy: () => showPrivacyDialog(
           context,
           anchorPoint: sudokuDialogAnchor(context),
@@ -582,13 +580,9 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
     ),
   );
 
-  void _openPage(Widget Function(VoidCallback) page) {
+  void _openPage(WidgetBuilder page) {
     Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (context) => Scaffold(
-          body: SudokuViewport(child: page(() => Navigator.of(context).pop())),
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => _viewport(Builder(builder: page))),
     );
   }
 

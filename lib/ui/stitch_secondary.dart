@@ -4,7 +4,7 @@ import '../game/puzzle_catalog.dart';
 import 'sudoku_viewport.dart';
 
 const _surface = Color(0xFF181B20);
-const _panel = Color(0xFF1E2228);
+const _panelColor = Color(0xFF1E2228);
 const _raised = Color(0xFF232830);
 const _switchOff = Color(0xFF2B313B);
 const _rule = Color(0xFF323844);
@@ -38,12 +38,6 @@ const _body = TextStyle(
   fontWeight: FontWeight.w400,
   color: _muted,
 );
-const _label = TextStyle(
-  fontFamily: 'Noto Sans KR',
-  fontSize: 13,
-  height: 18 / 13,
-  fontWeight: FontWeight.w600,
-);
 const _meta = TextStyle(
   fontFamily: 'JetBrains Mono',
   fontSize: 12,
@@ -51,15 +45,6 @@ const _meta = TextStyle(
   letterSpacing: 0.2,
   fontWeight: FontWeight.w500,
   color: _muted,
-);
-const _result = TextStyle(
-  fontFamily: 'Unbounded',
-  fontSize: 32,
-  height: 36 / 32,
-  letterSpacing: -0.5,
-  fontWeight: FontWeight.w800,
-  fontFeatures: [FontFeature.tabularFigures()],
-  color: _mint,
 );
 
 class StitchCompleteScreen extends StatelessWidget {
@@ -80,74 +65,36 @@ class StitchCompleteScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final puzzleLabel = puzzle;
-    final puzzleStyle = _meta.copyWith(fontSize: 13, height: 18 / 13);
-
-    return _SecondaryPage(
-      header: const _ConsoleBar(
-        leading: Icon(Icons.emoji_events, size: 18, color: _mint),
+    return _secondaryPage(
+      header: Icon(
+        Icons.emoji_events,
+        color: Theme.of(context).colorScheme.primary,
       ),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CustomPaint(
-            foregroundPainter: const _TimeCorners(),
-            child: _Panel(
-              children: [
-                const _PanelHeader('TIME'),
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      time,
-                      textAlign: TextAlign.center,
-                      style: _result,
-                    ),
-                  ),
-                ),
-              ],
+      children: [
+        _panel(label: 'TIME', [
+          Semantics(
+            header: true,
+            child: Text(
+              time,
+              textAlign: TextAlign.center,
+              style: _recordStyle(
+                context,
+                Theme.of(context).textTheme.displaySmall,
+              ),
             ),
           ),
-          const SizedBox(height: 16),
-          _Panel(
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
             children: [
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    Text(level, style: _headline),
-                    if (puzzleLabel != null) ...[
-                      Text('·', style: puzzleStyle),
-                      Text(puzzleLabel, style: puzzleStyle),
-                    ],
-                  ],
-                ),
-              ),
+              Text(level, style: Theme.of(context).textTheme.titleMedium),
+              if (puzzle case final label?) Text(label),
             ],
           ),
-        ],
-      ),
-      bottom: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          _CompleteAction(
-            label: 'Next Puzzle',
-            icon: Icons.play_arrow_outlined,
-            onPressed: onNext,
-            primary: true,
-          ),
-          _CompleteAction(
-            label: 'Home',
-            icon: Icons.home_outlined,
-            onPressed: onHome,
-          ),
-        ],
-      ),
+        ]),
+        FilledButton(onPressed: onNext, child: const Text('Next Puzzle')),
+        OutlinedButton(onPressed: onHome, child: const Text('Home')),
+      ],
     );
   }
 }
@@ -170,41 +117,24 @@ class StitchStatsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _SecondaryPage(
-      header: _ConsoleBar(
-        leading: _BackButton(onBack: onBack),
-        title: 'Stats',
-      ),
-      content: _Panel(
-        children: [
-          const _PanelHeader('BEST TIME', leading: Icons.bolt_outlined),
-          for (final (difficulty, label, icon) in _difficulties) ...[
-            if (difficulty != SudokuDifficulty.easy) const _Divider(),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                spacing: 8,
-                children: [
-                  Icon(icon, size: 18, color: _muted),
-                  Expanded(child: Text(label, style: _headline)),
-                  Flexible(
-                    child: Text(
-                      bestTimes[difficulty] ?? '—',
-                      textAlign: TextAlign.end,
-                      style: _result.copyWith(
-                        fontSize: 24,
-                        height: 30 / 24,
-                        letterSpacing: -0.25,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
+    return _secondaryPage(
+      header: _header('Stats', onBack),
+      children: [
+        _panel(label: 'BEST TIME', [
+          for (final (difficulty, label, icon) in _difficulties)
+            ListTile(
+              leading: Icon(icon),
+              title: Text(label),
+              subtitle: Text(
+                bestTimes[difficulty] ?? '—',
+                style: _recordStyle(
+                  context,
+                  Theme.of(context).textTheme.titleLarge,
+                ),
               ),
             ),
-          ],
-        ],
-      ),
+        ]),
+      ],
     );
   }
 }
@@ -389,26 +319,20 @@ class _StitchSettingsScreenState extends State<StitchSettingsScreen> {
 }
 
 class _SecondaryPage extends StatelessWidget {
-  const _SecondaryPage({
-    required this.header,
-    required this.content,
-    this.bottom,
-  });
+  const _SecondaryPage({required this.header, required this.content});
 
   final Widget header;
   final Widget content;
-  final Widget? bottom;
 
   @override
   Widget build(BuildContext context) {
-    final bottom = this.bottom;
     final pageContent = Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         spacing: 24,
-        children: [content, if (bottom != null) bottom],
+        children: [content],
       ),
     );
     return Scaffold(
@@ -572,7 +496,7 @@ class _Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: _panel,
+      color: _panelColor,
       shape: const Border.fromBorderSide(_ruleSide),
       child: Padding(
         padding: const EdgeInsets.all(1),
@@ -586,10 +510,9 @@ class _Panel extends StatelessWidget {
 }
 
 class _PanelHeader extends StatelessWidget {
-  const _PanelHeader(this.label, {this.leading, this.trailing});
+  const _PanelHeader(this.label, {this.trailing});
 
   final String label;
-  final IconData? leading;
   final IconData? trailing;
 
   @override
@@ -603,7 +526,6 @@ class _PanelHeader extends StatelessWidget {
       child: Row(
         spacing: 4,
         children: [
-          if (leading != null) Icon(leading, size: 14, color: _mint),
           Expanded(child: Text(label, style: _meta)),
           if (trailing != null) Icon(trailing, size: 16, color: _mint),
         ],
@@ -618,51 +540,6 @@ class _Divider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const SizedBox(height: 1, child: ColoredBox(color: _rule));
-  }
-}
-
-class _CompleteAction extends StatelessWidget {
-  const _CompleteAction({
-    required this.label,
-    required this.icon,
-    required this.onPressed,
-    this.primary = false,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onPressed;
-  final bool primary;
-
-  @override
-  Widget build(BuildContext context) {
-    final foreground = primary ? _onMint : _ink;
-    return Semantics(
-      button: true,
-      child: Material(
-        color: primary ? _mint : _raised,
-        shape: RoundedRectangleBorder(
-          side: primary ? const BorderSide(color: _mint) : _ruleSide,
-          borderRadius: _buttonRadius,
-        ),
-        child: InkWell(
-          borderRadius: _buttonRadius,
-          onTap: onPressed,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 25, vertical: 13),
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              children: [
-                Icon(icon, size: 18, color: foreground),
-                Text(label, style: _label.copyWith(color: foreground)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -742,26 +619,94 @@ class _SettingsAction extends StatelessWidget {
   }
 }
 
-class _TimeCorners extends CustomPainter {
-  const _TimeCorners();
+Widget _secondaryPage({
+  required Widget header,
+  required List<Widget> children,
+}) => Scaffold(
+  body: SudokuViewport(
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 448),
+        child: LayoutBuilder(
+          builder: (context, size) {
+            final short = size.maxHeight < 250;
+            const padding = EdgeInsets.all(12);
+            final body = SingleChildScrollView(
+              padding: padding,
+              child: _column([if (short) header, ...children], spacing: 12),
+            );
+            return short
+                ? body
+                : _column([
+                    Padding(
+                      padding: padding.copyWith(top: 0, bottom: 0),
+                      child: header,
+                    ),
+                    Expanded(child: body),
+                  ]);
+          },
+        ),
+      ),
+    ),
+  ),
+);
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = _mint
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-    for (final (x, dx) in [(-3.0, 1), (size.width + 3.0, -1)]) {
-      for (final (y, dy) in [(-3.0, 1), (size.height + 3.0, -1)]) {
-        final corner = Path()
-          ..moveTo(x, y + 11 * dy)
-          ..lineTo(x, y)
-          ..lineTo(x + 11 * dx, y);
-        canvas.drawPath(corner, paint);
-      }
-    }
-  }
+TextStyle? _recordStyle(BuildContext context, TextStyle? style) =>
+    style?.copyWith(
+      color: Theme.of(context).colorScheme.primary,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
-  @override
-  bool shouldRepaint(_TimeCorners oldDelegate) => false;
-}
+Widget _column(List<Widget> children, {double spacing = 0}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  spacing: spacing,
+  children: children,
+);
+
+Widget _header(String title, VoidCallback onBack, {String? version}) =>
+    _column([
+      Row(
+        spacing: 8,
+        children: [
+          IconButton(
+            tooltip: 'Back to Home',
+            onPressed: onBack,
+            icon: const Icon(Icons.arrow_back),
+          ),
+          if (version != null)
+            Expanded(child: _fitLabel(Text(version), Alignment.centerRight)),
+        ],
+      ),
+      Semantics(
+        header: true,
+        child: _fitLabel(
+          Text(title, style: const TextStyle(fontSize: 18, height: 24 / 18)),
+          Alignment.centerLeft,
+        ),
+      ),
+    ]);
+
+Widget _fitLabel(Text label, Alignment alignment) =>
+    FittedBox(fit: BoxFit.scaleDown, alignment: alignment, child: label);
+
+Widget _panel(List<Widget> children, {String? label, IconData? icon}) => Card(
+  shape: Border.all(color: const Color(0xFF323844)),
+  margin: EdgeInsets.zero,
+  child: _column([
+    if (label != null)
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (icon != null)
+              Icon(icon, size: 16, color: const Color(0xFF6FD0A8)),
+            Semantics(header: true, child: Text(label)),
+          ],
+        ),
+      ),
+    ...children,
+  ]),
+);
