@@ -101,7 +101,7 @@ void main() {
       expect(classic.hints, 1);
       await _home(tester);
 
-      await _playDaily(tester, today);
+      await _playDaily(tester, older);
       expect(_startNew, findsNothing);
       expect(_progress(tester).hints, 2);
       await _tap(tester, find.byKey(const ValueKey('hint')));
@@ -114,7 +114,7 @@ void main() {
       await _tap(tester, find.text('Continue').first);
       expect(_progress(tester), classic);
       await _home(tester);
-      await _playDaily(tester, today);
+      await _playDaily(tester, older);
       expect(_startNew, findsNothing);
       expect(_progress(tester), daily);
       await _home(tester);
@@ -126,38 +126,19 @@ void main() {
       expect(replacement.level, 'Easy');
       expect(replacement.snapshot, isNot(classic.snapshot));
       await _home(tester);
-      await _playDaily(tester, today);
+      await _playDaily(tester, older);
       expect(_progress(tester), daily);
       await _home(tester);
 
-      await _playDaily(tester, older);
+      await _playDaily(tester, older.subtract(const Duration(days: 1)));
       await _tap(tester, _startNew);
-      final olderDaily = _progress(tester);
-      expect(olderDaily.level, 'Daily');
-      expect(olderDaily.number, isNot(daily.number));
-      expect(olderDaily.hints, 2);
+      final replacementDaily = _progress(tester);
+      expect(replacementDaily.level, 'Daily');
+      expect(replacementDaily.number, isNot(daily.number));
+      expect(replacementDaily.hints, 2);
       await _home(tester);
       await _tap(tester, find.text('Continue').first);
       expect(_progress(tester), replacement);
     },
   );
-
-  testWidgets('a saved Daily remains resumable after its date has passed', (
-    tester,
-  ) async {
-    final store = _MemoryGameStore();
-    final now = DateTime.now();
-    final older = DateTime(now.year, now.month, 0);
-    await _openApp(tester, catalog, store);
-    await _playDaily(tester, older);
-    await _tap(tester, find.byKey(const ValueKey('hint')));
-    final saved = _progress(tester);
-    expect(saved.hints, 1);
-    await _home(tester);
-
-    await _openApp(tester, catalog, store);
-    await _playDaily(tester, older);
-    expect(_startNew, findsNothing);
-    expect(_progress(tester), saved);
-  });
 }

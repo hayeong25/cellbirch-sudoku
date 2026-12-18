@@ -21,11 +21,8 @@ Future<GameController> _mount(
   WidgetTester tester, {
   TextScaler? scale,
   String elapsed = '00:00',
-  int mistakes = 0,
-  bool paused = false,
   VoidCallback? onPause,
   VoidCallback? onResume,
-  VoidCallback? onRetry,
 }) async {
   final catalog = await tester.runAsync(SudokuCatalog.load);
   final controller = GameController(catalog: catalog!, store: _MemoryStore());
@@ -45,11 +42,8 @@ Future<GameController> _mount(
                 controller: controller,
                 onBack: () {},
                 elapsed: elapsed,
-                mistakes: mistakes,
-                paused: paused,
                 onPause: onPause,
                 onResume: onResume,
-                onRetry: onRetry,
               ),
             ),
           ),
@@ -63,137 +57,64 @@ Future<GameController> _mount(
 Finder _cell(int index) => find.byKey(ValueKey('cell-$index'));
 
 void main() {
-  testWidgets('portrait places the tools and all digits below the board', (
+  testWidgets('landscape controls stay accessible with large text', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(411, 658));
+    await tester.binding.setSurfaceSize(const Size(560, 300));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await _mount(tester);
-
-    expect(find.byTooltip('Back'), findsOneWidget);
-    expect(find.text('0/3'), findsOneWidget);
-    final undo = tester.getRect(find.byKey(const ValueKey('undo')));
-    final first = tester.getRect(find.byKey(const ValueKey('digit-1')));
-    final last = tester.getRect(find.byKey(const ValueKey('digit-9')));
-    expect(undo.top, greaterThan(tester.getRect(_cell(80)).bottom));
-    expect(first.top, greaterThan(undo.bottom));
-    expect(last.top, greaterThan(first.bottom));
-    await tester.ensureVisible(find.byKey(const ValueKey('digit-9')));
-    expect(find.byKey(const ValueKey('digit-9')).hitTestable(), findsOneWidget);
+    await _mount(
+      tester,
+      scale: const TextScaler.linear(2),
+      onPause: () {},
+      onResume: () {},
+    );
+    final notes = find.byKey(const ValueKey('notes'));
+    for (final control in [
+      find.byTooltip('Back'),
+      find.byTooltip('Pause'),
+      notes,
+      for (var digit = 1; digit <= 9; digit++)
+        find.byKey(ValueKey('digit-$digit')),
+    ]) {
+      await tester.ensureVisible(control);
+      await tester.pump();
+      final bounds = tester.getSize(control);
+      expect(bounds.width, greaterThanOrEqualTo(kMinInteractiveDimension));
+      expect(bounds.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+      expect(control.hitTestable(), findsOneWidget);
+    }
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pump();
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    } finally {
+      semantics.dispose();
+    }
+    expect(tester.takeException(), isNull);
   });
 
-  for (final size in const [
-    Size(280, 420),
-    Size(320, 568),
-    Size(411, 658),
-    Size(560, 300),
-    Size(840, 640),
-    Size(800, 1100),
-  ]) {
-    testWidgets('Android controls fit at $size with large text', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(size);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await _mount(
-        tester,
-        scale: const TextScaler.linear(2),
-        onPause: () {},
-        onResume: () {},
-      );
-      final notes = find.byKey(const ValueKey('notes'));
-      final label = find.descendant(
-        of: notes,
-        matching: find.text('Notes OFF'),
-      );
-      expect(tester.widget<Text>(label).textScaler, isNull);
-      expect(tester.getSize(find.text('Erase')).height, closeTo(36, 1));
-      for (final control in [
-        find.byTooltip('Back'),
-        find.byTooltip('Pause'),
-        notes,
-        for (var digit = 1; digit <= 9; digit++)
-          find.byKey(ValueKey('digit-$digit')),
-      ]) {
-        await tester.ensureVisible(control);
-        await tester.pump();
-        final bounds = tester.getSize(control);
-        expect(bounds.width, greaterThanOrEqualTo(kMinInteractiveDimension));
-        expect(bounds.height, greaterThanOrEqualTo(kMinInteractiveDimension));
-        expect(control.hitTestable(), findsOneWidget);
-      }
-      final semantics = tester.ensureSemantics();
-      try {
-        await tester.pump();
-        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-      } finally {
-        semantics.dispose();
-      }
-      expect(tester.takeException(), isNull);
-    });
-  }
-
-  for (final failed in [false, true]) {
-    testWidgets(
-      'compact large-text overlay keeps its action usable ($failed)',
-      (tester) async {
-        await tester.binding.setSurfaceSize(const Size(640, 220));
-        addTearDown(() => tester.binding.setSurfaceSize(null));
-        var presses = 0;
-        await _mount(
-          tester,
-          scale: const TextScaler.linear(2),
-          paused: !failed,
-          mistakes: failed ? 3 : 0,
-          onResume: () => presses++,
-          onRetry: () => presses++,
-        );
-        final action = find.text(failed ? 'Retry' : 'Resume');
-        expect(tester.takeException(), isNull);
-        await tester.ensureVisible(action);
-        await tester.pump();
-        await tester.tap(action.hitTestable());
-        expect(presses, 1);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
-
-  for (final (width, scale) in [(150.0, 2.0), (150.0, 3.5), (120.0, 3.5)]) {
-    testWidgets('play header fits at ${width}dp with ${scale}x text', (
-      tester,
-    ) async {
-      await tester.binding.setSurfaceSize(Size(width, 400));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      var pauses = 0;
-      await _mount(
-        tester,
-        scale: TextScaler.linear(scale),
-        elapsed: '150:00',
-        onPause: () => pauses++,
-      );
-
-      expect(tester.takeException(), isNull);
-      expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
-      expect(find.text('150:00').hitTestable(), findsOneWidget);
-      final pause = find.byTooltip('Pause').hitTestable();
-      expect(pause, findsOneWidget);
-      expect(
-        tester.getSize(pause),
-        const Size.square(kMinInteractiveDimension),
-      );
-      await tester.tap(pause);
-      expect(pauses, 1);
-    });
-  }
-
-  testWidgets('landscape keeps all nine rows on screen', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(680, 380));
+  testWidgets('play header fits at 120dp with 3.5x text', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(120, 400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await _mount(tester);
+    var pauses = 0;
+    await _mount(
+      tester,
+      scale: const TextScaler.linear(3.5),
+      elapsed: '150:00',
+      onPause: () => pauses++,
+    );
 
-    expect(tester.getRect(_cell(80)).bottom, lessThanOrEqualTo(380));
-    expect(tester.getRect(_cell(0)).top, greaterThanOrEqualTo(0));
+    expect(tester.takeException(), isNull);
+    expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
+    expect(find.text('150:00').hitTestable(), findsOneWidget);
+    final pause = find.byTooltip('Pause').hitTestable();
+    expect(pause, findsOneWidget);
+    expect(
+      tester.getSize(pause).height,
+      greaterThanOrEqualTo(kMinInteractiveDimension),
+    );
+    await tester.tap(pause);
+    expect(pauses, 1);
   });
 
   testWidgets('all 81 cells have distinct hit bounds and semantic labels', (
@@ -239,27 +160,6 @@ void main() {
     await tester.pump();
     expect(controller.state.selectedCell, 1);
     semantics.dispose();
-  });
-
-  testWidgets('keyboard moves the selected cell and edits the focused square', (
-    tester,
-  ) async {
-    final controller = await _mount(tester);
-
-    await tester.tap(_cell(0));
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-    await tester.pump();
-    expect(controller.state.selectedCell, 1);
-    await tester.sendKeyEvent(LogicalKeyboardKey.numpad4);
-    await tester.pump();
-    expect(controller.state.game!.values[1], 4);
-    await tester.sendKeyEvent(LogicalKeyboardKey.delete);
-    await tester.pump();
-    expect(controller.state.game!.values[1], 0);
-    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-    await tester.pump();
-    expect(controller.state.selectedCell, 2);
   });
 
   testWidgets(

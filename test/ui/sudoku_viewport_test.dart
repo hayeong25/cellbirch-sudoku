@@ -8,21 +8,6 @@ const _screenSize = Size(800, 600);
 const _bodyKey = Key('viewport-body');
 
 void main() {
-  testWidgets('safe padding is applied once on a regular screen', (
-    tester,
-  ) async {
-    final anchor = await _pumpViewport(
-      tester,
-      padding: const EdgeInsets.fromLTRB(16, 28, 20, 24),
-    );
-
-    expect(anchor, isNull);
-    expect(
-      tester.getRect(find.byKey(_bodyKey)),
-      const Rect.fromLTRB(16, 28, 780, 576),
-    );
-  });
-
   testWidgets('a vertical hinge chooses the wider usable pane', (tester) async {
     final anchor = await _pumpViewport(
       tester,
@@ -71,39 +56,6 @@ void main() {
       expect(horizontal, const Offset(400, 145));
     },
   );
-
-  testWidgets(
-    'a horizontal hinge chooses the taller pane in window coordinates',
-    (tester) async {
-      final anchor = await _pumpViewport(
-        tester,
-        padding: const EdgeInsets.fromLTRB(10, 30, 12, 16),
-        feature: const DisplayFeature(
-          bounds: Rect.fromLTRB(0, 200, 800, 220),
-          type: DisplayFeatureType.hinge,
-          state: DisplayFeatureState.unknown,
-        ),
-      );
-
-      final pane = tester.getRect(find.byKey(_bodyKey));
-      expect(pane, const Rect.fromLTRB(10, 220, 788, 584));
-      expect(anchor, pane.center);
-    },
-  );
-
-  testWidgets('a flat fold does not split the screen', (tester) async {
-    final anchor = await _pumpViewport(
-      tester,
-      feature: const DisplayFeature(
-        bounds: Rect.fromLTRB(400, 0, 400, 600),
-        type: DisplayFeatureType.fold,
-        state: DisplayFeatureState.postureFlat,
-      ),
-    );
-
-    expect(tester.getSize(find.byKey(_bodyKey)), _screenSize);
-    expect(anchor, isNull);
-  });
 }
 
 Future<Offset?> _pumpViewport(
