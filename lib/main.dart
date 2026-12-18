@@ -84,9 +84,9 @@ class _SudokuHome extends StatefulWidget {
 }
 
 class _PuzzleSession {
-  _PuzzleSession(this.controller, this.progress);
+  _PuzzleSession(this.progress);
 
-  final GameController controller;
+  late final GameController controller;
   final PuzzleProgress progress;
   final clock = Stopwatch();
   SudokuState previous = const SudokuState();
@@ -100,6 +100,17 @@ class _PuzzleSession {
   bool get hasMatchingProgress =>
       snapshotFingerprint != null &&
       snapshotFingerprint == progress.fingerprint;
+
+  PuzzleProgress capture(
+    SudokuState? state,
+    String? fingerprint, {
+    PuzzleProgress? destination,
+  }) => (destination ?? PuzzleProgress())
+    ..puzzleId = state?.game!.puzzleId
+    ..fingerprint = state == null ? null : fingerprint
+    ..elapsed = state?.session == controller.state.session ? elapsed : 0
+    ..mistakes = state?.mistakes ?? 0
+    ..hints = state?.hints ?? 2;
 }
 
 class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
@@ -176,9 +187,8 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
         : StitchSetting.values
               .where((setting) => savedSettings.contains(setting.name))
               .toSet();
-    _classic = _createSlot(store, _profile.classic);
-    final dailyStore = DailyGameStore(_profile, _profileStore);
-    _daily = _createSlot(dailyStore, _profile.daily, dailyStore: dailyStore);
+    _classic = _createSlot(store);
+    _daily = _createSlot(store, daily: true);
     _active = _classic;
     _applySettings();
     setState(() => _loaded = true);
@@ -203,71 +213,47 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
     if (confirmed == true && mounted) _reload(resetProfile: true);
   }
 
-  _PuzzleSession _createSlot(
-    GameStore store,
-    PuzzleProgress progress, {
-    DailyGameStore? dailyStore,
-  }) {
-    late final _PuzzleSession slot;
-    slot = _PuzzleSession(
-      GameController(
-        catalog: _catalog,
-        store: store,
-        restoreProgress: (snapshot) {
-          final fingerprint = snapshot == null
-              ? null
-              : gameSnapshotFingerprint(snapshot);
-          slot.snapshotFingerprint = fingerprint;
-          if (dailyStore == null) {
-            slot.reconcileClassicProgress = _profile.resolveClassicProgress(
-              fingerprint,
-            );
-          }
-          if (!slot.hasMatchingProgress) return null;
-          slot.elapsedBase = progress.elapsed;
-          slot.lastSavedSecond = progress.elapsed;
-          return (mistakes: progress.mistakes, hints: progress.hints);
-        },
-        restoredDay: dailyStore == null ? null : _profile.dailyDate,
-        persistSnapshot: (snapshot, next) async {
-          final nextProgress = PuzzleProgress(
-            puzzleId: next.game!.puzzleId,
-            fingerprint: gameSnapshotFingerprint(snapshot),
-            elapsed: next.session == slot.controller.state.session
-                ? slot.elapsed
-                : 0,
-            mistakes: next.mistakes,
-            hints: next.hints,
+  _PuzzleSession _createSlot(GameStore classicStore, {bool daily = false}) {
+    final dailyStore = daily ? DailyGameStore(_profile, _profileStore) : null;
+    final progress = daily ? _profile.daily : _profile.classic;
+    final slot = _PuzzleSession(progress);
+    Future<void> save(String snapshot, [SudokuState? next]) async {
+      final fingerprint = gameSnapshotFingerprint(snapshot);
+      final metadata = next == null ? null : slot.capture(next, fingerprint);
+      if (dailyStore == null) {
+        await _profile.writeClassicSnapshot(
+          classicStore,
+          _profileStore,
+          snapshot,
+          progress: metadata,
+        );
+      } else {
+        await dailyStore.writeForDay(snapshot, next!.day!, progress: metadata);
+      }
+      slot.snapshotFingerprint = fingerprint;
+    }
+
+    slot.controller = GameController(
+      catalog: _catalog,
+      store: dailyStore ?? classicStore,
+      restoreProgress: (snapshot) {
+        final fingerprint = snapshot == null
+            ? null
+            : gameSnapshotFingerprint(snapshot);
+        slot.snapshotFingerprint = fingerprint;
+        if (!daily) {
+          slot.reconcileClassicProgress = _profile.resolveClassicProgress(
+            fingerprint,
           );
-          if (dailyStore == null) {
-            await _profile.writeClassicSnapshot(
-              store,
-              _profileStore,
-              snapshot,
-              progress: nextProgress,
-            );
-          } else {
-            await dailyStore.writeForDay(
-              snapshot,
-              next.day!,
-              progress: nextProgress,
-            );
-          }
-          slot.snapshotFingerprint = nextProgress.fingerprint;
-        },
-        resetSnapshot: dailyStore == null
-            ? (snapshot) async {
-                await _profile.writeClassicSnapshot(
-                  store,
-                  _profileStore,
-                  snapshot,
-                  progress: null,
-                );
-                slot.snapshotFingerprint = gameSnapshotFingerprint(snapshot);
-              }
-            : null,
-      ),
-      progress,
+        }
+        if (!slot.hasMatchingProgress) return null;
+        slot.elapsedBase = progress.elapsed;
+        slot.lastSavedSecond = progress.elapsed;
+        return (mistakes: progress.mistakes, hints: progress.hints);
+      },
+      restoredDay: daily ? _profile.dailyDate : null,
+      persistSnapshot: save,
+      resetSnapshot: daily ? null : save,
     );
     slot.controller.addListener(() => _gameChanged(slot));
     return slot;
@@ -392,15 +378,12 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
 
   void _saveProgress(_PuzzleSession slot) {
     final state = slot.controller.state;
-    final game = state.game;
-    if (game == null || state.storageError || state.replacingPuzzle) return;
-    final active = state.canContinue;
-    slot.progress
-      ..puzzleId = active ? game.puzzleId : null
-      ..fingerprint = active ? slot.snapshotFingerprint : null
-      ..elapsed = active ? slot.elapsed : 0
-      ..mistakes = active ? state.mistakes : 0
-      ..hints = active ? state.hints : 2;
+    if (state.game == null || _storageBlocked(state)) return;
+    slot.capture(
+      state.canContinue ? state : null,
+      slot.snapshotFingerprint,
+      destination: slot.progress,
+    );
     slot.lastSavedSecond = slot.elapsed;
     unawaited(_saveProfile());
   }
