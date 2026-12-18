@@ -18,20 +18,15 @@ class SudokuCatalog {
       throw const FormatException('Invalid puzzle identifiers');
     }
 
-    final grids = <String, List<int>>{};
-    for (final id in _expectedIds) {
-      final digits = json[id];
-      if (digits is! String ||
-          digits.length != 81 ||
-          !_digits.hasMatch(digits)) {
-        throw FormatException('Invalid puzzle grid for $id');
-      }
-      grids[id] = List.unmodifiable(
-        digits.codeUnits.map((digit) => digit - 48),
-      );
-    }
-    return SudokuCatalog._(grids);
+    return SudokuCatalog._({
+      for (final id in _expectedIds) id: _parseGrid(id, json[id]),
+    });
   }
+
+  static List<int> _parseGrid(String id, Object? grid) =>
+      grid is String && grid.length == 81 && _digits.hasMatch(grid)
+      ? List.unmodifiable(grid.codeUnits.map((digit) => digit - 48))
+      : throw FormatException('Invalid puzzle grid for $id');
 
   static final _activeIds = {
     for (final difficulty in SudokuDifficulty.values)
