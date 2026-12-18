@@ -7,6 +7,8 @@ import 'game_snapshot.dart';
 import 'puzzle_catalog.dart';
 import 'sudoku_game.dart';
 
+typedef _Transition = SudokuState Function(SudokuState, SudokuGame);
+
 final class PuzzleReplacement {
   const PuzzleReplacement(this.puzzleId, this.expected, this.day);
 
@@ -137,35 +139,30 @@ final class GameController extends ChangeNotifier {
     };
   }
 
-  bool _canPlay(SudokuState state) => !paused && state.mistakes < 3;
+  Future<void> continueGame(int session) => _showGame(session, true);
+  Future<void> showEntry(int session) => _showGame(session, false);
 
-  Future<void> continueGame(int session) => _change(session, (state, _) {
-    return state.canContinue && !state.showingGame
-        ? state._copyWith(showingGame: true)
-        : state;
-  });
+  Future<void> _showGame(int session, bool show) => _change(
+    session,
+    (state, _) => show != state.showingGame && (!show || state.canContinue)
+        ? state._copyWith(showingGame: show)
+        : state,
+  );
 
-  Future<void> showEntry(int session) => _change(session, (state, _) {
-    return state.showingGame ? state._copyWith(showingGame: false) : state;
-  });
+  Future<void> select(int cell, [int? session]) => _play(
+    session,
+    (state, game) =>
+        cell >= 0 && cell < game.values.length && cell != state.selectedCell
+        ? state._copyWith(selectedCell: cell)
+        : state,
+  );
 
-  Future<void> select(int cell, [int? session]) =>
-      _change(session, (state, game) {
-        if (!_canPlay(state) ||
-            cell < 0 ||
-            cell >= game.values.length ||
-            cell == state.selectedCell) {
-          return state;
-        }
-        return state._copyWith(selectedCell: cell);
-      });
-
-  Future<void> digit(int digit, [int? session]) => _change(session, (
+  Future<void> digit(int digit, [int? session]) => _play(session, (
     state,
     game,
   ) {
     final cell = state.selectedCell;
-    if (cell == null || !_canPlay(state)) return state;
+    if (cell == null) return state;
     final solution = autoCheck && !state.noteMode ? _solutionFor(game) : null;
     final wrong = solution != null && solution[cell] != digit;
     final edited = game.input(
@@ -181,8 +178,8 @@ final class GameController extends ChangeNotifier {
     );
   });
 
-  Future<void> hint([int? session]) => _change(session, (state, game) {
-    if (!_canPlay(state) || state.hints == 0 || game.isComplete) return state;
+  Future<void> hint([int? session]) => _play(session, (state, game) {
+    if (state.hints == 0 || game.isComplete) return state;
     final solution = _solutionFor(game);
     if (solution == null) return state;
     final selected = state.selectedCell;
@@ -205,22 +202,20 @@ final class GameController extends ChangeNotifier {
     );
   });
 
-  Future<void> toggleNotes([int? session]) => _change(
-    session,
-    (state, _) =>
-        _canPlay(state) ? state._copyWith(noteMode: !state.noteMode) : state,
-  );
+  Future<void> toggleNotes([int? session]) =>
+      _play(session, (state, _) => state._copyWith(noteMode: !state.noteMode));
 
-  Future<void> erase([int? session]) => _change(session, (state, game) {
-    final cell = state.selectedCell;
-    if (cell == null || !_canPlay(state)) return state;
-    final edited = game.erase(cell);
-    return identical(game, edited) ? state : state._copyWith(game: edited);
-  });
+  Future<void> erase([int? session]) =>
+      _edit(session, (state, game) => game.erase(state.selectedCell ?? -1));
 
-  Future<void> undo([int? session]) => _change(session, (state, game) {
-    if (!_canPlay(state) || game.isComplete) return state;
-    final edited = game.undo();
+  Future<void> undo([int? session]) =>
+      _edit(session, (_, game) => game.isComplete ? game : game.undo());
+
+  Future<void> _edit(
+    int? session,
+    SudokuGame Function(SudokuState, SudokuGame) apply,
+  ) => _play(session, (state, game) {
+    final edited = apply(state, game);
     return identical(game, edited) ? state : state._copyWith(game: edited);
   });
 
@@ -244,41 +239,40 @@ final class GameController extends ChangeNotifier {
   Future<void> confirmPuzzleReplacement(
     PuzzleReplacement replacement,
     int session,
-  ) => _change(session, (state, game) {
-    return identical(state.puzzleReplacement, replacement)
+  ) => _change(
+    session,
+    (state, game) => identical(state.puzzleReplacement, replacement)
         ? _replacePuzzle(state, game, replacement)
-        : state;
-  });
+        : state,
+  );
 
   Future<void> dismissPuzzleReplacement(
     PuzzleReplacement replacement,
     int session,
-  ) => _change(session, (state, _) {
-    return identical(state.puzzleReplacement, replacement)
+  ) => _change(
+    session,
+    (state, _) => identical(state.puzzleReplacement, replacement)
         ? state._copyWith(clearPuzzleReplacement: true)
-        : state;
-  });
+        : state,
+  );
 
   SudokuState _replacePuzzle(
     SudokuState state,
     SudokuGame game,
     PuzzleReplacement replacement,
   ) {
-    if (game != replacement.expected) {
+    final PuzzleReplacement(:puzzleId, :expected, :day) = replacement;
+    if (game != expected) {
       return state._copyWith(
-        puzzleReplacement: PuzzleReplacement(
-          replacement.puzzleId,
-          game,
-          replacement.day,
-        ),
+        puzzleReplacement: PuzzleReplacement(puzzleId, game, day),
       );
     }
     return SudokuState(
-      game: _catalog.newGame(replacement.puzzleId),
+      game: _catalog.newGame(puzzleId),
       session: state.session + 1,
       showingGame: true,
       started: true,
-      day: replacement.day,
+      day: day,
     );
   }
 
@@ -289,12 +283,17 @@ final class GameController extends ChangeNotifier {
       await _loadGame();
       return;
     }
-
     await _saveGame(pending);
     while (!_disposed && _pendingSave == null && _waitingEdits.isNotEmpty) {
       await _waitingEdits.removeFirst()();
     }
   });
+
+  Future<void> _play(int? session, _Transition update) => _change(
+    session,
+    (state, game) =>
+        paused || state.mistakes >= 3 ? state : update(state, game),
+  );
 
   Future<void> resetUnreadable() => _enqueue(() async {
     final current = _state;
@@ -309,10 +308,7 @@ final class GameController extends ChangeNotifier {
     }
   });
 
-  Future<void> _change(
-    int? session,
-    SudokuState Function(SudokuState, SudokuGame) update,
-  ) {
+  Future<void> _change(int? session, _Transition update) {
     final expectedSession = session ?? _state.session;
 
     Future<void> edit() async {
@@ -367,19 +363,20 @@ final class GameController extends ChangeNotifier {
         SudokuState(
           game: game,
           session: session,
-          started:
-              progress != null || (snapshot != null && restoredDay != null),
+          started: progress != null || day != null,
           day: day,
           mistakes: progress?.mistakes ?? 0,
           hints: progress?.hints ?? 2,
         ),
       );
-    } on UnreadableSaveException {
+    } on Exception catch (error) {
       _publish(
-        SudokuState(storageError: true, unreadableSave: true, session: session),
+        SudokuState(
+          storageError: true,
+          unreadableSave: error is UnreadableSaveException,
+          session: session,
+        ),
       );
-    } on Exception {
-      _publish(SudokuState(storageError: true, session: session));
     }
   }
 
@@ -393,12 +390,8 @@ final class GameController extends ChangeNotifier {
 
     try {
       final snapshot = encodeGame(next.game!);
-      final persist = persistSnapshot;
-      if (persist == null) {
-        await _store.writeSnapshot(snapshot);
-      } else {
-        await persist(snapshot, next);
-      }
+      await (persistSnapshot?.call(snapshot, next) ??
+          _store.writeSnapshot(snapshot));
       _pendingSave = null;
       _publish(next);
     } on Exception {
