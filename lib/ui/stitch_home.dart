@@ -6,7 +6,6 @@ import '../game/puzzle_catalog.dart';
 import 'sudoku_dialogs.dart';
 import 'sudoku_viewport.dart';
 
-const _surface = Color(0xFF181B20);
 const _panel = Color(0xFF1E2228);
 const _strip = Color(0xFF232830);
 const _raised = Color(0xFF2B313B);
@@ -18,21 +17,6 @@ const _darkInk = Color(0xFF111B16);
 const _mintPanel = Color(0xFF1F3B2F);
 const _amber = Color(0xFFE6BD72);
 
-const _display = TextStyle(
-  fontFamily: 'Unbounded',
-  fontSize: 32,
-  fontWeight: FontWeight.w800,
-  height: 36 / 32,
-  letterSpacing: -0.5,
-  color: _ink,
-);
-const _brand = TextStyle(
-  fontFamily: 'Unbounded',
-  fontSize: 15,
-  fontWeight: FontWeight.w600,
-  height: 20 / 15,
-  color: _ink,
-);
 const _headline = TextStyle(
   fontFamily: 'Noto Sans KR',
   fontSize: 18,
@@ -70,106 +54,24 @@ class StitchEntryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final version = this.version;
-    return _Page(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  if (version != null)
-                    Align(
-                      alignment: Alignment.topRight,
-                      child: Text(
-                        version.startsWith('v') ? version : 'v$version',
-                        style: _mono.copyWith(color: _mint),
-                      ),
-                    ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 32),
-                    child: Column(
-                      children: [
-                        FittedBox(fit: BoxFit.scaleDown, child: _EntryEmblem()),
-                        SizedBox(height: 24),
-                        Text(
-                          'Cellbirch Sudoku',
-                          style: _display,
-                          textAlign: TextAlign.center,
-                        ),
-                        SizedBox(height: 4),
-                        Text('Calm logic, anywhere.', style: _body),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                ],
-              ),
+    return _page(
+      (_, _) => Column(
+        spacing: 16,
+        children: [
+          if (version != null)
+            Align(
+              alignment: Alignment.topRight,
+              child: Text(version.startsWith('v') ? version : 'v$version'),
             ),
+          const SizedBox(height: 24),
+          _logo(80),
+          Text(
+            'Cellbirch Sudoku',
+            style: Theme.of(context).textTheme.headlineMedium,
+            textAlign: TextAlign.center,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EntryEmblem extends StatelessWidget {
-  const _EntryEmblem();
-
-  @override
-  Widget build(BuildContext context) {
-    const digits = ['5', '3', '4', '6', '7', '2', '1', '9', '8'];
-    return ExcludeSemantics(
-      child: _Corners(
-        length: 12,
-        child: _Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 4,
-              children: [
-                for (var row = 0; row < 3; row++)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      for (final digit in digits.skip(row * 3).take(3))
-                        Container(
-                          width: 24,
-                          height: 24,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: switch (digit) {
-                              '4' => _mint,
-                              '7' => _mintPanel,
-                              _ => _raised,
-                            },
-                            border: digit == '4'
-                                ? null
-                                : Border.all(
-                                    color: digit == '7' ? _mint : _line,
-                                  ),
-                          ),
-                          child: Text(
-                            digit,
-                            style: _brand.copyWith(
-                              color: switch (digit) {
-                                '4' => _darkInk,
-                                '7' => _mint,
-                                _ => _ink,
-                              },
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ),
+          const Text('Calm logic, anywhere.', textAlign: TextAlign.center),
+        ],
       ),
     );
   }
@@ -314,8 +216,6 @@ class _StitchHomeScreenState extends State<StitchHomeScreen> {
     super.dispose();
   }
 
-  void _play() => widget.onPlay(_difficulty);
-
   void _playDaily() {
     final today = DateUtils.dateOnly(widget.now());
     if (_selectedDate.isAfter(today)) {
@@ -421,322 +321,100 @@ class _StitchHomeScreenState extends State<StitchHomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final month = DateTime(_selectedDate.year, _selectedDate.month);
     final dayCount = DateUtils.getDaysInMonth(month.year, month.month);
-    final sixWeeks = month.weekday - DateTime.monday + dayCount > 35;
-    final compactCards = sixWeeks && widget.canContinue;
-    const logoWidth = 34.0;
-    final logo = Image.asset(
-      'assets/cellbirch_icon.png',
-      width: logoWidth,
-      height: logoWidth,
-      excludeFromSemantics: true,
+    final actions = [
+      if (theme.platform == TargetPlatform.android)
+        _iconAction(
+          Icons.calendar_month_outlined,
+          'Choose daily date',
+          _chooseDailyDate,
+        ),
+      _iconAction(Icons.bar_chart, 'Stats', widget.onStats),
+      _iconAction(Icons.settings_outlined, 'Settings', widget.onSettings),
+    ];
+    final titleStyle = theme.textTheme.titleMedium;
+    final title = Semantics(
+      header: true,
+      child: Text(
+        'Cellbirch Sudoku',
+        style: titleStyle?.copyWith(fontSize: 18),
+      ),
     );
-    final titleStyle = _brand.copyWith(
-      fontSize: 18,
-      height: 22 / 18,
-      letterSpacing: -0.375,
-    );
-    final showDateChooser =
-        Theme.of(context).platform == TargetPlatform.android;
-    final actions = Wrap(
-      spacing: 4,
-      runSpacing: 4,
-      children: [
-        if (showDateChooser)
-          _IconAction(
-            Icons.calendar_month_outlined,
-            'Choose daily date',
-            _chooseDailyDate,
+    return _page((context, compact) {
+      final dense =
+          widget.canContinue &&
+          (month.weekday - DateTime.monday + dayCount) > 35 &&
+          !compact;
+      Widget gameCard(
+        String label,
+        Widget content,
+        Widget action, {
+        Key? key,
+      }) => _section(
+        label,
+        _withAction(content, action, stacked: compact),
+        key: key,
+        dense: dense,
+      );
+      return _column(8, [
+        if (compact)
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [_logo(32), ...actions, title],
+          )
+        else
+          Row(
+            spacing: 8,
+            children: [
+              _logo(32),
+              Expanded(child: title),
+              ...actions,
+            ],
           ),
-        _IconAction(Icons.bar_chart, 'Stats', widget.onStats),
-        _IconAction(Icons.settings_outlined, 'Settings', widget.onSettings),
-      ],
-    );
-    const title = 'Cellbirch Sudoku';
-    const headerGap = 8.0;
-    final wordWidth = TextPainter.computeWidth(
-      text: TextSpan(text: 'Cellbirch', style: titleStyle),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    );
-    final inlineWidth =
-        logoWidth +
-        (kMinInteractiveDimension + 4) * (showDateChooser ? 3 : 2) -
-        4 +
-        headerGap * 2 +
-        wordWidth;
-    final header = Container(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: _line)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.maxWidth < inlineWidth) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 4,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  runSpacing: 4,
-                  children: [logo, actions],
-                ),
-                FittedBox(
-                  alignment: Alignment.centerLeft,
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    'Cellbirch\nSudoku',
-                    semanticsLabel: title,
-                    style: titleStyle,
-                  ),
-                ),
-              ],
-            );
-          }
-          return Row(
-            spacing: headerGap,
-            children: [
-              logo,
-              Expanded(child: Text(title, style: titleStyle)),
-              actions,
-            ],
-          );
-        },
-      ),
-    );
-    Widget cards({required bool scroll}) => Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: 12,
-        vertical: sixWeeks ? 10 : 12,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: sixWeeks ? 8 : 12,
-        children: [
-          if (widget.canContinue) _continueCard(sixWeeks, scroll: scroll),
-          _newGameCard(compactCards, scroll: scroll),
-          _calendarCard(month, dayCount, scroll: scroll),
-        ],
-      ),
-    );
-    return _Page(
-      child: LayoutBuilder(
-        builder: (context, viewport) {
-          if (viewport.maxHeight < 250) {
-            return SingleChildScrollView(
-              primary: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [header, cards(scroll: true)],
-              ),
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              header,
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final scroll =
-                        constraints.maxWidth < 320 ||
-                        constraints.maxHeight < 480 ||
-                        MediaQuery.textScalerOf(context).scale(13) > 16;
-                    final content = cards(scroll: scroll);
-                    if (scroll || !widget.canContinue) {
-                      return SingleChildScrollView(
-                        primary: false,
-                        child: content,
-                      );
-                    }
-                    return FittedBox(
-                      alignment: Alignment.topCenter,
-                      fit: BoxFit.scaleDown,
-                      child: SizedBox(
-                        width: constraints.maxWidth,
-                        child: content,
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _continueCard(bool sixWeeks, {required bool scroll}) {
-    final level = Semantics(
-      value: '${widget.currentTime}, ${widget.currentFill} of 81 cells filled',
-      child: Text(widget.currentLevel, style: _headline),
-    );
-    final action = _Action(
-      label: 'Continue',
-      playIcon: true,
-      width: scroll ? null : 128,
-      minHeight: scroll ? kMinInteractiveDimension : 0,
-      onTap: widget.onContinue,
-    );
-    return _Corners(
-      length: 10,
-      child: _Card(
-        child: Column(
-          children: [
-            const _CardHeader(Icons.timelapse, 'IN PROGRESS'),
-            Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: sixWeeks ? 2 : 6,
-              ),
-              child: scroll
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 8,
-                      children: [level, action],
-                    )
-                  : Row(
-                      spacing: 12,
-                      children: [
-                        Expanded(child: level),
-                        action,
-                      ],
-                    ),
+        if (widget.canContinue)
+          gameCard(
+            'IN PROGRESS',
+            Semantics(
+              value:
+                  '${widget.currentTime}, ${widget.currentFill} of 81 cells filled',
+              child: Text(widget.currentLevel, style: titleStyle),
             ),
-          ],
+            _playButton('Continue', widget.onContinue),
+          ),
+        gameCard(
+          'NEW GAME',
+          _difficultySelector(),
+          _playButton(
+            'Play',
+            () => widget.onPlay(_difficulty),
+            key: const ValueKey('new-game-play'),
+          ),
+          key: const ValueKey('new-game-card'),
         ),
-      ),
-    );
+        _calendarCard(month, dayCount, scroll: compact),
+      ]);
+    }, fit: widget.canContinue);
   }
 
-  Widget _newGameCard(bool compact, {required bool scroll}) => _Card(
-    key: const ValueKey('new-game-card'),
-    child: Column(
+  Widget _difficultySelector() => Semantics(
+    label: 'Select Difficulty',
+    explicitChildNodes: true,
+    child: Wrap(
+      spacing: 4,
       children: [
-        const _CardHeader(Icons.add_circle_outline, 'NEW GAME'),
-        Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: compact ? 4 : 8,
+        for (final difficulty in SudokuDifficulty.values)
+          ChoiceChip(
+            label: Text(difficultyLabel(difficulty)),
+            selected: _difficulty == difficulty,
+            showCheckmark: false,
+            onSelected: (_) => setState(() => _difficulty = difficulty),
           ),
-          child: LayoutBuilder(
-            builder: (_, constraints) {
-              final selector = _difficultySelector(stacked: scroll);
-              if (scroll || constraints.maxWidth < 306) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 8,
-                  children: [
-                    selector,
-                    _Action(
-                      key: const ValueKey('new-game-play'),
-                      label: 'Play',
-                      playIcon: true,
-                      minHeight: scroll ? kMinInteractiveDimension : 0,
-                      onTap: _play,
-                    ),
-                  ],
-                );
-              }
-              return Row(
-                spacing: 12,
-                children: [
-                  Expanded(child: selector),
-                  _Action(
-                    key: const ValueKey('new-game-play'),
-                    label: 'Play',
-                    playIcon: true,
-                    width: 128,
-                    onTap: _play,
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
       ],
     ),
   );
-
-  Widget _difficultySelector({required bool stacked}) {
-    final choices = [
-      for (final (difficulty, label) in const [
-        (SudokuDifficulty.easy, 'Easy'),
-        (SudokuDifficulty.medium, 'Normal'),
-        (SudokuDifficulty.hard, 'Hard'),
-      ])
-        Semantics(
-          button: true,
-          selected: _difficulty == difficulty,
-          child: Material(
-            color: _difficulty == difficulty ? _mintPanel : _panel,
-            child: InkWell(
-              onTap: () => setState(() => _difficulty = difficulty),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: stacked ? kMinInteractiveDimension : 0,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 8,
-                  ),
-                  child: Center(
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: _label.copyWith(
-                        color: _difficulty == difficulty ? _mint : _muted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-    ];
-    return Semantics(
-      label: 'Select Difficulty',
-      explicitChildNodes: true,
-      child: Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          border: Border.all(color: _line),
-          borderRadius: BorderRadius.circular(2),
-        ),
-        child: stacked
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var index = 0; index < choices.length; index++) ...[
-                    if (index > 0)
-                      const ColoredBox(
-                        color: _line,
-                        child: SizedBox(height: 1),
-                      ),
-                    choices[index],
-                  ],
-                ],
-              )
-            : Row(
-                children: [
-                  for (var index = 0; index < choices.length; index++) ...[
-                    if (index > 0)
-                      const ColoredBox(
-                        color: _line,
-                        child: SizedBox(width: 1, height: 34),
-                      ),
-                    Expanded(child: choices[index]),
-                  ],
-                ],
-              ),
-      ),
-    );
-  }
 
   void _moveMonth(int direction, DateTime today) {
     final first = DateTime(_selectedDate.year, _selectedDate.month + direction);
@@ -1041,34 +719,8 @@ String? _dailyStatus(bool today, bool inProgress, String? completedTime) {
   return parts.isEmpty ? null : parts.join(', ');
 }
 
-class _Page extends StatelessWidget {
-  const _Page({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: _surface,
-    child: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 448),
-          child: SizedBox.expand(
-            child: Container(
-              decoration: const BoxDecoration(
-                border: Border.symmetric(vertical: BorderSide(color: _line)),
-              ),
-              child: child,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 class _Card extends StatelessWidget {
-  const _Card({required this.child, super.key});
+  const _Card({required this.child});
 
   final Widget child;
 
@@ -1143,7 +795,6 @@ class _Action extends StatelessWidget {
     required this.onTap,
     this.playIcon = false,
     this.primary = true,
-    this.width,
     this.minHeight = 0,
   });
 
@@ -1151,7 +802,6 @@ class _Action extends StatelessWidget {
   final VoidCallback onTap;
   final bool playIcon;
   final bool primary;
-  final double? width;
   final double minHeight;
 
   @override
@@ -1160,7 +810,6 @@ class _Action extends StatelessWidget {
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: minHeight),
       child: SizedBox(
-        width: width,
         child: Material(
           color: primary ? _mint : _strip,
           shape: RoundedRectangleBorder(
@@ -1231,47 +880,95 @@ class _IconAction extends StatelessWidget {
   );
 }
 
-class _Corners extends StatelessWidget {
-  const _Corners({required this.length, required this.child});
+Widget _logo(double width) => Image.asset(
+  'assets/cellbirch_icon.png',
+  width: width,
+  excludeFromSemantics: true,
+);
 
-  final double length;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    clipBehavior: Clip.none,
-    children: [
-      child,
-      for (final top in [true, false])
-        for (final left in [true, false])
-          Positioned(
-            top: top ? -4 : null,
-            bottom: top ? null : -4,
-            left: left ? -4 : null,
-            right: left ? null : -4,
-            width: length,
-            height: length,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(
-                    top: top
-                        ? const BorderSide(color: _mint, width: 2)
-                        : BorderSide.none,
-                    bottom: top
-                        ? BorderSide.none
-                        : const BorderSide(color: _mint, width: 2),
-                    left: left
-                        ? const BorderSide(color: _mint, width: 2)
-                        : BorderSide.none,
-                    right: left
-                        ? BorderSide.none
-                        : const BorderSide(color: _mint, width: 2),
-                  ),
-                ),
-              ),
-            ),
+Widget _page(Widget Function(BuildContext, bool) build, {bool fit = false}) =>
+    SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 448),
+          child: LayoutBuilder(
+            builder: (context, size) {
+              final scale = MediaQuery.textScalerOf(context).scale(14);
+              final child = Padding(
+                padding: const EdgeInsets.all(12),
+                child: build(context, size.maxWidth < 364 || scale > 20),
+              );
+              if (!fit ||
+                  size.maxWidth < 390 ||
+                  size.maxHeight < 590 ||
+                  scale > 14) {
+                return SingleChildScrollView(primary: false, child: child);
+              }
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.topCenter,
+                child: SizedBox(width: size.maxWidth, child: child),
+              );
+            },
           ),
-    ],
-  );
-}
+        ),
+      ),
+    );
+
+Widget _section(String label, Widget child, {Key? key, bool dense = false}) =>
+    Card(
+      key: key,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: dense ? 4 : 8),
+        child: _column(4, [Semantics(header: true, child: Text(label)), child]),
+      ),
+    );
+
+Widget _withAction(Widget content, Widget action, {required bool stacked}) =>
+    stacked
+    ? _column(6, [content, action])
+    : Row(
+        spacing: 8,
+        children: [
+          Expanded(child: content),
+          action,
+        ],
+      );
+
+Widget _column(
+  double spacing,
+  List<Widget> children, {
+  CrossAxisAlignment alignment = CrossAxisAlignment.stretch,
+  MainAxisSize size = MainAxisSize.max,
+}) => Column(
+  spacing: spacing,
+  crossAxisAlignment: alignment,
+  mainAxisSize: size,
+  children: children,
+);
+
+Widget _playButton(String label, VoidCallback onPressed, {Key? key}) =>
+    FilledButton(
+      key: key,
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(minimumSize: const Size(88, 48)),
+      child: Text(label, textAlign: TextAlign.center),
+    );
+
+Widget _iconAction(
+  IconData icon,
+  String label,
+  VoidCallback? onTap, {
+  double size = kMinInteractiveDimension,
+}) => SizedBox.square(
+  dimension: size,
+  child: IconButton(
+    onPressed: onTap,
+    tooltip: label,
+    padding: EdgeInsets.zero,
+    iconSize: 20,
+    icon: Icon(icon),
+  ),
+);
