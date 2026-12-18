@@ -141,3 +141,44 @@ Future<void> showPrivacyDialog(
     );
   }
 }
+
+Future<bool?> _showAlert(
+  BuildContext context,
+  Offset? anchorPoint,
+  String title,
+  String message,
+  List<(String, bool?)> actions, {
+  String? confirmLabel,
+}) => showDialog<bool>(
+  context: context,
+  anchorPoint: anchorPoint,
+  builder: (context) => AlertDialog(
+    scrollable: true,
+    insetPadding: confirmLabel == null ? null : const EdgeInsets.all(12),
+    title: Text(title),
+    content: Text(message),
+    actions: [
+      for (final (label, result) in actions)
+        TextButton(
+          onPressed: () => Navigator.pop(context, result),
+          child: Text(label),
+        ),
+      if (confirmLabel != null)
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(confirmLabel),
+        ),
+    ],
+  ),
+);
+
+Future<bool?> showSudokuConfirmation(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+  Offset? anchorPoint,
+  bool? cancelResult = false,
+}) => _showAlert(context, anchorPoint, title, message, [
+  ('Cancel', cancelResult),
+], confirmLabel: confirmLabel);

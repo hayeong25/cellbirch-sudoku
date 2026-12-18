@@ -1,11 +1,7 @@
 import 'dart:async';
+import 'dart:math' show min;
 
-import 'package:flutter/foundation.dart'
-    show
-        LicenseEntryWithLineBreaks,
-        LicenseRegistry,
-        TargetPlatform,
-        defaultTargetPlatform;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,31 +16,21 @@ import 'ui/sudoku_dialogs.dart';
 import 'ui/sudoku_screen.dart';
 import 'ui/sudoku_viewport.dart';
 
-const _fontLicenses = {
-  'Unbounded': 'Unbounded-OFL.txt',
-  'Noto Sans KR': 'NotoSansKR-OFL.txt',
-  'JetBrains Mono': 'JetBrainsMono-OFL.txt',
-};
-
-typedef _StartupData = ({SudokuCatalog catalog, GameProfile profile});
-typedef _StartupResult = ({_StartupData? loaded, bool damagedProfile});
-
 void main() {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
-    for (final font in _fontLicenses.entries) {
+    final licenses = {
+      'Unbounded': 'fonts/Unbounded-OFL.txt',
+      'Noto Sans KR': 'fonts/NotoSansKR-OFL.txt',
+      'JetBrains Mono': 'fonts/JetBrainsMono-OFL.txt',
+      'Material Icons': 'material_icons_notice.txt',
+      if (defaultTargetPlatform == TargetPlatform.android)
+        'Android runtime dependencies': 'android-third-party-licenses.txt',
+    };
+    for (final license in licenses.entries) {
       yield LicenseEntryWithLineBreaks([
-        font.key,
-      ], await rootBundle.loadString('assets/fonts/${font.value}'));
-    }
-    yield LicenseEntryWithLineBreaks(const [
-      'Material Icons',
-    ], await rootBundle.loadString('assets/material_icons_notice.txt'));
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      yield LicenseEntryWithLineBreaks(
-        const ['Android runtime dependencies'],
-        await rootBundle.loadString('assets/android-third-party-licenses.txt'),
-      );
+        license.key,
+      ], await rootBundle.loadString('assets/${license.value}'));
     }
   });
   runApp(
@@ -55,7 +41,7 @@ void main() {
   );
 }
 
-class SudokuApp extends StatefulWidget {
+class SudokuApp extends StatelessWidget {
   const SudokuApp({
     super.key,
     this.catalog,
@@ -70,172 +56,21 @@ class SudokuApp extends StatefulWidget {
   final Future<String?>? appVersion;
 
   @override
-  State<SudokuApp> createState() => _SudokuAppState();
-}
-
-class _SudokuAppState extends State<SudokuApp> {
-  late Future<_StartupResult> _data;
-  Timer? _entryTimer;
-  bool _showEntry = true;
-  String? _appVersion;
-
-  GameProfileStore? get _profileStore {
-    final store = widget.store;
-    return store is GameProfileStore ? store as GameProfileStore : null;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _data = _loadData();
-    widget.appVersion?.then((version) {
-      if (mounted && version != null && version.isNotEmpty) {
-        setState(() => _appVersion = 'v$version');
-      }
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await widget.firstFrameRasterized;
-      if (!mounted) return;
-      _entryTimer = Timer(const Duration(seconds: 2), () {
-        setState(() => _showEntry = false);
-      });
-    });
-  }
-
-  Future<_StartupResult> _loadData({GameProfileStore? resetProfile}) async {
-    try {
-      final catalog = widget.catalog ?? await SudokuCatalog.load();
-      await resetProfile?.writeProfile('{}');
-      final profile = await GameProfile.load(_profileStore);
-      await profile.migrateLegacyDaily(widget.store, _profileStore, catalog);
-      return (
-        loaded: (catalog: catalog, profile: profile),
-        damagedProfile: false,
-      );
-    } catch (error) {
-      debugPrint('Could not load Sudoku data: ${error.runtimeType}');
-      return (
-        loaded: null,
-        damagedProfile: error is InvalidGameProfileException,
-      );
-    }
-  }
-
-  Future<void> _confirmProfileReset(
-    BuildContext context,
-    GameProfileStore store,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      anchorPoint: sudokuDialogAnchor(context),
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        title: const Text('Reset settings and records?'),
-        content: const Text(
-          'This clears settings, records, and Daily progress. '
-          'Your Classic board is kept. Its timer, mistakes, and hints reset.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Reset'),
-          ),
-        ],
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Cellbirch',
+    debugShowCheckedModeBanner: false,
+    theme: _theme,
+    scrollBehavior: const MaterialScrollBehavior().copyWith(overscroll: false),
+    builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: Brightness.light,
       ),
-    );
-    if (confirmed == true && mounted) {
-      setState(() {
-        _data = _loadData(resetProfile: store);
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _entryTimer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Cellbirch',
-      debugShowCheckedModeBanner: false,
-      theme: _theme,
-      scrollBehavior: const MaterialScrollBehavior().copyWith(
-        overscroll: false,
-      ),
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light.copyWith(
-          statusBarColor: Colors.transparent,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarIconBrightness: Brightness.light,
-        ),
-        child: child!,
-      ),
-      home: FutureBuilder<_StartupResult>(
-        future: _data,
-        builder: (context, result) {
-          final data = result.data?.loaded;
-          if (data != null) {
-            return _SudokuHome(
-              catalog: data.catalog,
-              store: widget.store,
-              profileStore: _profileStore,
-              profile: data.profile,
-              showEntry: _showEntry,
-              appVersion: _appVersion,
-            );
-          }
-          if (_showEntry || result.connectionState != ConnectionState.done) {
-            return Scaffold(
-              body: SudokuViewport(
-                child: StitchEntryScreen(version: _appVersion),
-              ),
-            );
-          }
-          final damagedProfile = result.data?.damagedProfile == true;
-          final profileStore = _profileStore;
-          return Scaffold(
-            body: SudokuViewport(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        damagedProfile
-                            ? 'Your settings and records could not be loaded.'
-                            : 'Your puzzle or settings could not be loaded.',
-                        textAlign: TextAlign.center,
-                      ),
-                      TextButton(
-                        onPressed: () => setState(() {
-                          _data = _loadData();
-                        }),
-                        child: const Text('Try again'),
-                      ),
-                      if (damagedProfile && profileStore != null)
-                        TextButton(
-                          onPressed: () =>
-                              _confirmProfileReset(context, profileStore),
-                          child: const Text('Reset settings and records'),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+      child: child!,
+    ),
+    home: _SudokuHome(this),
+  );
 
   static final _theme = ThemeData(
     fontFamily: 'Noto Sans KR',
@@ -267,21 +102,9 @@ class _SudokuAppState extends State<SudokuApp> {
 }
 
 class _SudokuHome extends StatefulWidget {
-  const _SudokuHome({
-    required this.catalog,
-    required this.store,
-    required this.profileStore,
-    required this.profile,
-    required this.showEntry,
-    required this.appVersion,
-  });
+  const _SudokuHome(this.app);
 
-  final SudokuCatalog catalog;
-  final GameStore store;
-  final GameProfileStore? profileStore;
-  final GameProfile profile;
-  final bool showEntry;
-  final String? appVersion;
+  final SudokuApp app;
 
   @override
   State<_SudokuHome> createState() => _SudokuHomeState();
@@ -309,21 +132,65 @@ class _PuzzleSession {
 class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
   late final _PuzzleSession _classic;
   late final _PuzzleSession _daily;
-  late final Listenable _slotChanges;
+  late final SudokuCatalog _catalog;
+  late final GameProfile _profile;
   late _PuzzleSession _active;
   late final Set<StitchSetting> _enabled;
+  Timer? _entryTimer;
   Timer? _ticker;
+  Object? _startupError;
+  String? _appVersion;
+  bool _loaded = false;
+  bool _showEntry = true;
   bool _foreground = true;
   bool _showResult = false;
   bool _choosing = false;
   bool _showStorage = true;
 
-  GameProfile get _profile => widget.profile;
+  GameStore get _store => widget.app.store;
+  GameProfileStore? get _profileStore => switch (_store) {
+    GameProfileStore store => store,
+    _ => null,
+  };
   GameController get _controller => _active.controller;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_load());
+    widget.app.appVersion?.then((version) {
+      if (mounted && version != null && version.isNotEmpty) {
+        setState(() => _appVersion = 'v$version');
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await widget.app.firstFrameRasterized;
+      if (!mounted) return;
+      _entryTimer = Timer(const Duration(seconds: 2), () {
+        setState(() => _showEntry = false);
+      });
+    });
+  }
+
+  Future<void> _load({bool resetProfile = false}) async {
+    final profileStore = _profileStore;
+    final store = _store;
+    final SudokuCatalog catalog;
+    final GameProfile profile;
+    try {
+      catalog = widget.app.catalog ?? await SudokuCatalog.load();
+      if (resetProfile) await profileStore?.writeProfile('{}');
+      profile = await GameProfile.load(profileStore);
+      await profile.migrateLegacyDaily(store, profileStore, catalog);
+    } catch (error) {
+      debugPrint('Could not load Sudoku data: ${error.runtimeType}');
+      if (mounted) setState(() => _startupError = error);
+      return;
+    }
+    if (!mounted) return;
+    _catalog = catalog;
+    _profile = profile;
     WidgetsBinding.instance.addObserver(this);
     final savedSettings = _profile.enabledSettings;
     _enabled = savedSettings == null
@@ -336,12 +203,31 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
         : StitchSetting.values
               .where((setting) => savedSettings.contains(setting.name))
               .toSet();
-    _classic = _createSlot(widget.store, _profile.classic);
-    final dailyStore = DailyGameStore(_profile, widget.profileStore);
+    _classic = _createSlot(store, _profile.classic);
+    final dailyStore = DailyGameStore(_profile, _profileStore);
     _daily = _createSlot(dailyStore, _profile.daily, dailyStore: dailyStore);
     _active = _classic;
-    _slotChanges = Listenable.merge([_classic.controller, _daily.controller]);
     _applySettings();
+    setState(() => _loaded = true);
+  }
+
+  void _reload({bool resetProfile = false}) {
+    if (_startupError == null) return;
+    setState(() => _startupError = null);
+    unawaited(_load(resetProfile: resetProfile));
+  }
+
+  Future<void> _confirmProfileReset() async {
+    final confirmed = await showSudokuConfirmation(
+      context,
+      title: 'Reset settings and records?',
+      message:
+          'This clears settings, records, and Daily progress. '
+          'Your Classic board is kept. Its timer, mistakes, and hints reset.',
+      confirmLabel: 'Reset',
+      anchorPoint: sudokuDialogAnchor(context),
+    );
+    if (confirmed == true && mounted) _reload(resetProfile: true);
   }
 
   _PuzzleSession _createSlot(
@@ -352,7 +238,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
     late final _PuzzleSession slot;
     slot = _PuzzleSession(
       GameController(
-        catalog: widget.catalog,
+        catalog: _catalog,
         store: store,
         restoreProgress: (snapshot) {
           final fingerprint = snapshot == null
@@ -383,7 +269,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
           if (dailyStore == null) {
             await _profile.writeClassicSnapshot(
               store,
-              widget.profileStore,
+              _profileStore,
               snapshot,
               progress: nextProgress,
             );
@@ -400,7 +286,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
             ? (snapshot) async {
                 await _profile.writeClassicSnapshot(
                   store,
-                  widget.profileStore,
+                  _profileStore,
                   snapshot,
                   progress: null,
                 );
@@ -416,10 +302,13 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    _entryTimer?.cancel();
     _ticker?.cancel();
-    _classic.controller.dispose();
-    _daily.controller.dispose();
+    if (_loaded) {
+      WidgetsBinding.instance.removeObserver(this);
+      _classic.controller.dispose();
+      _daily.controller.dispose();
+    }
     super.dispose();
   }
 
@@ -446,10 +335,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
     final state = _controller.state;
     final shouldRun =
         _foreground &&
-        _showStorage &&
-        state.showingGame &&
-        !state.storageError &&
-        !state.replacingPuzzle &&
+        _isPlaying(state) &&
         state.game?.isComplete == false &&
         state.mistakes < 3 &&
         !_controller.paused;
@@ -470,10 +356,12 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
     final state = slot.controller.state;
     final previous = slot.previous;
     final active = identical(slot, _active);
+    final newSession = state.session != previous.session;
+    final changedBoard = state.game != previous.game;
     slot.previous = state;
     final game = state.game;
-    if (game != null && !state.storageError && !state.replacingPuzzle) {
-      if (state.session != previous.session) {
+    if (game != null && !_storageBlocked(state)) {
+      if (newSession) {
         slot.clock
           ..stop()
           ..reset();
@@ -490,34 +378,31 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
                   slot.progress.puzzleId == game.puzzleId));
       if (recordCompletion) {
         slot.clock.stop();
-        final day = state.day;
-        if (day != null) {
-          final best = _profile.completedDays[day];
-          if (best == null || slot.elapsed < best)
-            _profile.completedDays[day] = slot.elapsed;
+        final elapsed = slot.elapsed;
+        if (state.day case final day?) {
+          _recordBest(_profile.completedDays, day, elapsed);
         } else {
-          final difficulty = widget.catalog.difficultyFor(game.puzzleId);
-          final best = _profile.bestTimes[difficulty];
-          if (best == null || slot.elapsed < best)
-            _profile.bestTimes[difficulty] = slot.elapsed;
+          _recordBest(
+            _profile.bestTimes,
+            _catalog.difficultyFor(game.puzzleId),
+            elapsed,
+          );
         }
       }
       if (active &&
           state.showingGame &&
           previous.showingGame &&
           !previous.replacingPuzzle &&
-          (state.selectedCell != previous.selectedCell ||
-              game != previous.game)) {
+          (state.selectedCell != previous.selectedCell || changedBoard)) {
         if (_enabled.contains(StitchSetting.haptics))
           unawaited(HapticFeedback.selectionClick());
         if (_enabled.contains(StitchSetting.sound))
           unawaited(SystemSound.play(SystemSoundType.click));
       }
       final gameplayChanged =
-          state.session != previous.session ||
+          newSession ||
           (previous.game != null &&
-              (game != previous.game ||
-                  state.showingGame != previous.showingGame));
+              (changedBoard || state.showingGame != previous.showingGame));
       if (recordCompletion ||
           slot.reconcileClassicProgress ||
           gameplayChanged) {
@@ -529,6 +414,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
       _syncClock();
       _scheduleReplacement(slot);
     }
+    setState(() {});
   }
 
   void _saveProgress(_PuzzleSession slot) {
@@ -543,21 +429,18 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
       ..mistakes = active ? state.mistakes : 0
       ..hints = active ? state.hints : 2;
     slot.lastSavedSecond = slot.elapsed;
-    _saveProfile();
+    unawaited(_saveProfile());
   }
 
-  void _saveProfile() {
-    unawaited(
-      _profile.write(widget.profileStore).catchError((Object error) {
-        debugPrint('Could not save the game profile: $error');
-      }),
-    );
-  }
-
-  Future<void> _saveSettings() async {
+  Future<void> _saveProfile({bool settings = false}) async {
     try {
-      await _profile.write(widget.profileStore);
-    } on Exception catch (error) {
+      await _profile.write(_profileStore);
+    } catch (error) {
+      if (!settings) {
+        debugPrint('Could not save the game profile: $error');
+        return;
+      }
+      if (error is! Exception) rethrow;
       debugPrint('Could not save settings and records: $error');
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
@@ -568,7 +451,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
             content: const Text('Settings and records could not be saved.'),
             action: SnackBarAction(
               label: 'Retry',
-              onPressed: () => unawaited(_saveSettings()),
+              onPressed: () => unawaited(_saveProfile(settings: true)),
             ),
           ),
         );
@@ -576,8 +459,8 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
   }
 
   Future<void> _choosePuzzle(
-    _PuzzleSession slot,
-    SudokuDifficulty difficulty, {
+    _PuzzleSession slot, {
+    SudokuDifficulty difficulty = SudokuDifficulty.hard,
     DateTime? day,
     bool retry = false,
   }) async {
@@ -595,22 +478,16 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
       }
       if (game == null || shown.replacingPuzzle) return;
       if (!retry && day != null && day == shown.day && shown.canContinue) {
-        _activate(slot);
-        await controller.continueGame(shown.session);
+        await _resume(slot, shown.session);
         return;
       }
       final nextId = retry
           ? game.puzzleId
           : day == null
-          ? widget.catalog.nextId(difficulty, game.puzzleId)
-          : widget.catalog.dailyId(day);
+          ? _catalog.nextId(difficulty, game.puzzleId)
+          : _catalog.dailyId(day);
       if (shown.canContinue && !retry) {
-        final accepted = await showStitchDiscardDialog(
-          context,
-          currentLevel: _puzzleTitle(game.puzzleId, shown.day),
-          updated: false,
-          anchorPoint: sudokuDialogAnchor(context),
-        );
+        final accepted = await _confirmDiscard(game.puzzleId, shown.day);
         if (!mounted || accepted != true) return;
       }
       _activate(slot);
@@ -623,6 +500,11 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
     } finally {
       _choosing = false;
     }
+  }
+
+  Future<void> _resume(_PuzzleSession slot, int session) {
+    _activate(slot);
+    return slot.controller.continueGame(session);
   }
 
   void _activate(_PuzzleSession slot) {
@@ -649,11 +531,10 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
           !identical(controller.state.puzzleReplacement, replacement)) {
         return;
       }
-      final accepted = await showStitchDiscardDialog(
-        context,
-        currentLevel: _puzzleTitle(replacement.expected.puzzleId, state.day),
+      final accepted = await _confirmDiscard(
+        replacement.expected.puzzleId,
+        state.day,
         updated: true,
-        anchorPoint: sudokuDialogAnchor(context),
       );
       if (!mounted) return;
       if (accepted == true) {
@@ -663,6 +544,17 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
       }
     });
   }
+
+  Future<bool?> _confirmDiscard(
+    String id,
+    DateTime? day, {
+    bool updated = false,
+  }) => showStitchDiscardDialog(
+    context,
+    currentLevel: _puzzleTitle(id, day),
+    updated: updated,
+    anchorPoint: sudokuDialogAnchor(context),
+  );
 
   Future<void> _showReset() async {
     final accepted = await showResetDialog(
@@ -689,7 +581,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
   void _openSettings() => _openPage(
     (onBack) => StatefulBuilder(
       builder: (context, setPageState) => StitchSettingsScreen(
-        version: widget.appVersion,
+        version: _appVersion,
         enabled: _enabled,
         onToggle: (setting) {
           setPageState(() {
@@ -699,14 +591,14 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
                 .toSet();
             _applySettings();
           });
-          unawaited(_saveSettings());
+          unawaited(_saveProfile(settings: true));
         },
         onResetStats: () {
           setState(() {
             _profile.bestTimes.clear();
             _profile.completedDays.clear();
           });
-          unawaited(_saveSettings());
+          unawaited(_saveProfile(settings: true));
         },
         onBack: onBack,
         onPrivacy: () => showPrivacyDialog(
@@ -740,7 +632,7 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
   }
 
   String _levelLabel(String id, DateTime? day) =>
-      day == null ? difficultyLabel(widget.catalog.difficultyFor(id)) : 'Daily';
+      day == null ? difficultyLabel(_catalog.difficultyFor(id)) : 'Daily';
 
   String _puzzleNumber(String id, DateTime? day) {
     return day == null
@@ -753,108 +645,129 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
   String _puzzleTitle(String id, DateTime? day) =>
       '${_levelLabel(id, day)} · ${_puzzleNumber(id, day)}';
 
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _slotChanges,
-    builder: (context, child) {
-      final state = _controller.state;
-      final game = state.game;
-      final play =
-          _showStorage &&
-          state.showingGame &&
-          game != null &&
-          !state.storageError &&
-          !state.replacingPuzzle;
-      final Widget screen;
-      if (widget.showEntry || (game == null && !state.storageError)) {
-        screen = StitchEntryScreen(version: widget.appVersion);
-      } else if (_showStorage &&
-          (state.storageError || game == null || state.replacingPuzzle)) {
-        screen = StorageScreen(
-          state: state,
-          onRetry: _controller.retry,
-          onReset: _showReset,
-          onShowPrivacy: _showPrivacy,
-          onHome: state.storageError
-              ? () => setState(() => _showStorage = false)
-              : null,
-        );
-      } else if (play && _showResult) {
-        screen = StitchCompleteScreen(
-          level: _levelLabel(game.puzzleId, state.day),
-          puzzle: _puzzleNumber(game.puzzleId, state.day),
-          time: _timeLabel(_active.elapsed),
-          onNext: () => _choosePuzzle(
-            _classic,
-            widget.catalog.difficultyFor(game.puzzleId),
-          ),
-          onHome: () => _goHome(state.session),
-        );
-      } else if (play) {
-        screen = SudokuScreen(
-          state: state,
-          controller: _controller,
-          onBack: () => _goHome(state.session),
-          levelLabel: _levelLabel(game.puzzleId, state.day),
-          puzzleLabel: _puzzleNumber(game.puzzleId, state.day),
-          elapsed: _timeLabel(_active.elapsed),
-          mistakes: state.mistakes,
-          hints: state.hints,
-          paused: _controller.paused,
-          showTimer: _enabled.contains(StitchSetting.timer),
-          highlightSame: _enabled.contains(StitchSetting.highlightSame),
-          autoCheck: _controller.autoCheck,
-          wrongCells: _controller.wrongCells,
-          onPause: () => _togglePause(true),
-          onResume: () => _togglePause(false),
-          onHint: () => _controller.hint(state.session),
-          onRetry: () => _choosePuzzle(
-            _active,
-            widget.catalog.difficultyFor(game.puzzleId),
-            day: state.day,
-            retry: true,
-          ),
-          onViewResult: () => setState(() => _showResult = true),
-        );
-      } else {
-        final classic = _classic.controller.state;
-        final daily = _daily.controller.state;
-        final classicGame = classic.game;
-        screen = StitchHomeScreen(
-          canContinue: classic.canContinue && !classic.storageError,
-          currentLevel: classicGame == null
-              ? ''
-              : _puzzleTitle(classicGame.puzzleId, null),
-          currentTime: _timeLabel(_classic.elapsed),
-          currentFill:
-              classicGame?.values.where((value) => value != 0).length ?? 0,
-          completedDays: _profile.completedDays.map(
-            (day, seconds) => MapEntry(day, _timeLabel(seconds)),
-          ),
-          currentDaily: daily.canContinue && !daily.storageError
-              ? daily.day
-              : null,
-          onContinue: () {
-            _activate(_classic);
-            _classic.controller.continueGame(classic.session);
-          },
-          onPlay: (difficulty) => _choosePuzzle(_classic, difficulty),
-          onDaily: (day) =>
-              _choosePuzzle(_daily, SudokuDifficulty.hard, day: day),
-          onStats: _openStats,
-          onSettings: _openSettings,
-        );
-      }
+  bool _isPlaying(SudokuState state) =>
+      _showStorage &&
+      state.showingGame &&
+      !_storageBlocked(state) &&
+      state.game != null;
 
-      return PopScope<void>(
-        canPop: !play,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && play) _goHome(state.session);
-        },
-        child: Scaffold(body: SudokuViewport(child: screen)),
+  @override
+  Widget build(BuildContext context) {
+    if (!_loaded) {
+      if (_showEntry || _startupError == null) {
+        return _viewport(StitchEntryScreen(version: _appVersion));
+      }
+      final damagedProfile = _startupError is InvalidGameProfileException;
+      return _viewport(
+        storageMessage(
+          damagedProfile
+              ? 'Your settings and records could not be loaded.'
+              : 'Your puzzle or settings could not be loaded.',
+          actions: [
+            TextButton(onPressed: _reload, child: const Text('Try again')),
+            if (damagedProfile && _profileStore != null)
+              TextButton(
+                onPressed: _confirmProfileReset,
+                child: const Text('Reset settings and records'),
+              ),
+          ],
+        ),
       );
-    },
-  );
+    }
+    final state = _controller.state;
+    final game = state.game;
+    final play = _isPlaying(state);
+    final Widget screen;
+    if (_showEntry || (game == null && !state.storageError)) {
+      screen = StitchEntryScreen(version: _appVersion);
+    } else if (_showStorage && (game == null || _storageBlocked(state))) {
+      screen = StorageScreen(
+        state: state,
+        onRetry: _controller.retry,
+        onReset: _showReset,
+        onShowPrivacy: _showPrivacy,
+        onHome: state.storageError
+            ? () => setState(() => _showStorage = false)
+            : null,
+      );
+    } else if (play && game != null) {
+      final level = _levelLabel(game.puzzleId, state.day);
+      final puzzle = _puzzleNumber(game.puzzleId, state.day);
+      final elapsed = _timeLabel(_active.elapsed);
+      void goHome() => _goHome(state.session);
+      screen = _showResult
+          ? StitchCompleteScreen(
+              level: level,
+              puzzle: puzzle,
+              time: elapsed,
+              onNext: () => _choosePuzzle(
+                _classic,
+                difficulty: _catalog.difficultyFor(game.puzzleId),
+              ),
+              onHome: goHome,
+            )
+          : SudokuScreen(
+              state: state,
+              controller: _controller,
+              onBack: goHome,
+              levelLabel: level,
+              puzzleLabel: puzzle,
+              elapsed: elapsed,
+              mistakes: state.mistakes,
+              hints: state.hints,
+              paused: _controller.paused,
+              showTimer: _enabled.contains(StitchSetting.timer),
+              highlightSame: _enabled.contains(StitchSetting.highlightSame),
+              autoCheck: _controller.autoCheck,
+              wrongCells: _controller.wrongCells,
+              onPause: () => _togglePause(true),
+              onResume: () => _togglePause(false),
+              onHint: () => _controller.hint(state.session),
+              onRetry: () =>
+                  _choosePuzzle(_active, day: state.day, retry: true),
+              onViewResult: () => setState(() => _showResult = true),
+            );
+    } else {
+      final classic = _classic.controller.state;
+      final daily = _daily.controller.state;
+      final classicGame = classic.game;
+      screen = StitchHomeScreen(
+        canContinue: classic.canContinue && !classic.storageError,
+        currentLevel: classicGame == null
+            ? ''
+            : _puzzleTitle(classicGame.puzzleId, null),
+        currentTime: _timeLabel(_classic.elapsed),
+        currentFill:
+            classicGame?.values.where((value) => value != 0).length ?? 0,
+        completedDays: _timeLabels(_profile.completedDays),
+        currentDaily: daily.canContinue && !daily.storageError
+            ? daily.day
+            : null,
+        onContinue: () => _resume(_classic, classic.session),
+        onPlay: (difficulty) => _choosePuzzle(_classic, difficulty: difficulty),
+        onDaily: (day) => _choosePuzzle(_daily, day: day),
+        onStats: _openStats,
+        onSettings: _openSettings,
+      );
+    }
+
+    return PopScope<void>(
+      canPop: !play,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && play) _goHome(state.session);
+      },
+      child: _viewport(screen),
+    );
+  }
+}
+
+Widget _viewport(Widget child) => Scaffold(body: SudokuViewport(child: child));
+
+bool _storageBlocked(SudokuState state) =>
+    state.storageError || state.replacingPuzzle;
+
+void _recordBest<T>(Map<T, int> times, T key, int seconds) {
+  times[key] = min(times[key] ?? seconds, seconds);
 }
 
 String _timeLabel(int seconds) {
@@ -862,3 +775,6 @@ String _timeLabel(int seconds) {
   final remainder = (seconds % 60).toString().padLeft(2, '0');
   return '$minutes:$remainder';
 }
+
+Map<T, String> _timeLabels<T>(Map<T, int> times) =>
+    times.map((key, seconds) => MapEntry(key, _timeLabel(seconds)));

@@ -13,9 +13,7 @@ final class StorageScreen extends StatelessWidget {
   });
 
   final SudokuState state;
-  final VoidCallback onRetry;
-  final VoidCallback onReset;
-  final VoidCallback onShowPrivacy;
+  final VoidCallback onRetry, onReset, onShowPrivacy;
   final VoidCallback? onHome;
 
   @override
@@ -29,39 +27,45 @@ final class StorageScreen extends StatelessWidget {
       _ => 'Loading your puzzle…',
     };
 
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 416),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                liveRegion: true,
-                child: Text(message, textAlign: TextAlign.center),
-              ),
-              const SizedBox(height: 12),
-              if (state.storageError)
-                FilledButton(
-                  onPressed: onRetry,
-                  child: const Text('Try again'),
-                ),
-              if (state.unreadableSave)
-                TextButton(
-                  onPressed: onReset,
-                  child: const Text('Discard saved progress?'),
-                ),
-              if (onHome != null)
-                TextButton(onPressed: onHome, child: const Text('Home')),
-              TextButton(
-                onPressed: onShowPrivacy,
-                child: const Text('Privacy Policy'),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return storageMessage(
+      message,
+      liveRegion: true,
+      maxWidth: 416,
+      actions: [
+        const SizedBox(height: 12),
+        if (state.storageError)
+          FilledButton(onPressed: onRetry, child: const Text('Try again')),
+        if (state.unreadableSave) _action('Discard saved progress?', onReset),
+        if (onHome case final home?) _action('Home', home),
+        _action('Privacy Policy', onShowPrivacy),
+      ],
     );
   }
+}
+
+Widget _action(String label, VoidCallback callback) =>
+    TextButton(onPressed: callback, child: Text(label));
+
+Widget storageMessage(
+  String message, {
+  required List<Widget> actions,
+  bool liveRegion = false,
+  double maxWidth = double.infinity,
+}) {
+  final label = Text(message, textAlign: TextAlign.center);
+  return Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            liveRegion ? Semantics(liveRegion: true, child: label) : label,
+            ...actions,
+          ],
+        ),
+      ),
+    ),
+  );
 }
