@@ -14,6 +14,7 @@ import 'ui/stitch_secondary.dart';
 import 'ui/storage_screen.dart';
 import 'ui/sudoku_dialogs.dart';
 import 'ui/sudoku_screen.dart';
+import 'ui/sudoku_theme.dart' show sudokuTheme;
 import 'ui/sudoku_viewport.dart';
 
 void main() {
@@ -59,7 +60,7 @@ class SudokuApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Cellbirch',
     debugShowCheckedModeBanner: false,
-    theme: _theme,
+    theme: sudokuTheme,
     scrollBehavior: const MaterialScrollBehavior().copyWith(overscroll: false),
     builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
@@ -70,34 +71,6 @@ class SudokuApp extends StatelessWidget {
       child: child!,
     ),
     home: _SudokuHome(this),
-  );
-
-  static final _theme = ThemeData(
-    fontFamily: 'Noto Sans KR',
-    scaffoldBackgroundColor: const Color(0xFF181B20),
-    colorScheme:
-        ColorScheme.fromSeed(
-          seedColor: const Color(0xFF6FD0A8),
-          brightness: Brightness.dark,
-        ).copyWith(
-          primary: const Color(0xFF6FD0A8),
-          onPrimary: const Color(0xFF111B16),
-          primaryContainer: const Color(0xFF1F3B2F),
-          onPrimaryContainer: const Color(0xFFA8E8CD),
-          surface: const Color(0xFF181B20),
-          onSurface: const Color(0xFFEAE7DF),
-          surfaceContainerLow: const Color(0xFF1E2228),
-          surfaceContainer: const Color(0xFF232830),
-          surfaceContainerHigh: const Color(0xFF2B313B),
-          surfaceContainerHighest: const Color(0xFF353C48),
-          onSurfaceVariant: const Color(0xFFA6ABB4),
-          outline: const Color(0xFF606772),
-          outlineVariant: const Color(0xFF323844),
-          error: const Color(0xFFE87C75),
-          onError: const Color(0xFF2B0D0B),
-          errorContainer: const Color(0xFF4A1C1A),
-          onErrorContainer: const Color(0xFFFAD2CF),
-        ),
   );
 }
 
