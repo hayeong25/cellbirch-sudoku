@@ -6,46 +6,6 @@ import '../game/puzzle_catalog.dart';
 import 'sudoku_dialogs.dart';
 import 'sudoku_viewport.dart';
 
-const _panel = Color(0xFF1E2228);
-const _strip = Color(0xFF232830);
-const _raised = Color(0xFF2B313B);
-const _line = Color(0xFF323844);
-const _ink = Color(0xFFEAE7DF);
-const _muted = Color(0xFFA6ABB4);
-const _mint = Color(0xFF6FD0A8);
-const _darkInk = Color(0xFF111B16);
-const _mintPanel = Color(0xFF1F3B2F);
-const _amber = Color(0xFFE6BD72);
-
-const _headline = TextStyle(
-  fontFamily: 'Noto Sans KR',
-  fontSize: 18,
-  fontWeight: FontWeight.w700,
-  height: 24 / 18,
-  letterSpacing: -0.2,
-  color: _ink,
-);
-const _body = TextStyle(
-  fontFamily: 'Noto Sans KR',
-  fontSize: 14,
-  height: 20 / 14,
-  color: _muted,
-);
-const _label = TextStyle(
-  fontFamily: 'Noto Sans KR',
-  fontSize: 13,
-  fontWeight: FontWeight.w600,
-  height: 18 / 13,
-);
-const _mono = TextStyle(
-  fontFamily: 'JetBrains Mono',
-  fontSize: 12,
-  fontWeight: FontWeight.w500,
-  height: 16 / 12,
-  letterSpacing: 0.2,
-  color: _muted,
-);
-
 class StitchEntryScreen extends StatelessWidget {
   const StitchEntryScreen({super.key, required this.version});
 
@@ -116,69 +76,15 @@ Future<bool?> showStitchDiscardDialog(
   required String currentLevel,
   required bool updated,
   Offset? anchorPoint,
-}) => showDialog<bool>(
-  context: context,
+}) => showSudokuConfirmation(
+  context,
+  title: 'Start a new game?',
+  message:
+      '${updated ? 'Your progress changed. ' : ''}'
+      'Your current $currentLevel game will be replaced.',
+  confirmLabel: 'Start New',
   anchorPoint: anchorPoint,
-  barrierColor: const Color(0xD9181B20),
-  builder: (dialogContext) => Dialog(
-    insetPadding: const EdgeInsets.all(16),
-    shape: const RoundedRectangleBorder(),
-    backgroundColor: _panel,
-    elevation: 0,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 384),
-      child: _Card(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const _CardHeader(Icons.warning_amber, 'GAME IN PROGRESS'),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 8,
-                  children: [
-                    const Text('Start a new game?', style: _headline),
-                    Text(
-                      updated
-                          ? 'Your progress changed. Your current $currentLevel game will be replaced.'
-                          : 'Your current $currentLevel game will be replaced.',
-                      style: _body,
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    Expanded(
-                      child: _Action(
-                        label: 'Cancel',
-                        minHeight: kMinInteractiveDimension,
-                        primary: false,
-                        onTap: () => Navigator.pop(dialogContext),
-                      ),
-                    ),
-                    Expanded(
-                      child: _Action(
-                        label: 'Start New',
-                        minHeight: kMinInteractiveDimension,
-                        onTap: () => Navigator.pop(dialogContext, true),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  ),
+  cancelResult: null,
 );
 
 class _StitchHomeScreenState extends State<StitchHomeScreen> {
@@ -228,63 +134,29 @@ class _StitchHomeScreenState extends State<StitchHomeScreen> {
   }
 
   Future<void> _chooseDailyDate() async {
-    var month = DateTime(_selectedDate.year, _selectedDate.month);
+    var first = _firstOfMonth(_selectedDate);
     final date = await showDialog<DateTime>(
       context: context,
       anchorPoint: sudokuDialogAnchor(
         Navigator.of(context, rootNavigator: true).context,
       ),
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
           final today = DateUtils.dateOnly(widget.now());
-          final latestMonth = DateTime(today.year, today.month);
-          final shown = month.isAfter(latestMonth) ? latestMonth : month;
-          final isCurrentMonth = shown == latestMonth;
-          final lastDay = isCurrentMonth
-              ? today.day
-              : DateUtils.getDaysInMonth(shown.year, shown.month);
-          final localizations = MaterialLocalizations.of(context);
+          final latest = _firstOfMonth(today);
+          final month = _Month(first.isAfter(latest) ? latest : first, today);
           return SudokuChoiceDialog(
-            key: ValueKey(shown),
+            key: ValueKey(month.first),
             title: 'Play a daily puzzle',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 4,
-              children: [
-                Text(
-                  localizations.formatMonthYear(shown),
-                  textAlign: TextAlign.center,
-                ),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  children: [
-                    _IconAction(
-                      Icons.chevron_left,
-                      'Previous month',
-                      () => setDialogState(
-                        () => month = DateTime(shown.year, shown.month - 1),
-                      ),
-                    ),
-                    _IconAction(
-                      Icons.chevron_right,
-                      'Next month',
-                      isCurrentMonth
-                          ? null
-                          : () => setDialogState(
-                              () =>
-                                  month = DateTime(shown.year, shown.month + 1),
-                            ),
-                    ),
-                  ],
-                ),
-                for (var day = lastDay; day >= 1; day--)
-                  _dailyDateChoice(
-                    dialogContext,
-                    DateTime(shown.year, shown.month, day),
-                    today,
-                  ),
-              ],
-            ),
+            child: _column(4, [
+              month.navigation(
+                MaterialLocalizations.of(context).formatMonthYear(month.first),
+                (step) => update(() => first = month.shift(step)),
+                picker: true,
+              ),
+              for (var day = month.playableDays; day >= 1; day--)
+                _dateChoice(context, month.date(day), today),
+            ]),
           );
         },
       ),
@@ -295,35 +167,50 @@ class _StitchHomeScreenState extends State<StitchHomeScreen> {
     }
   }
 
-  Widget _dailyDateChoice(BuildContext context, DateTime date, DateTime today) {
-    final inProgress = DateUtils.isSameDay(date, widget.currentDaily);
-    final status = _dailyStatus(
-      date == today,
-      inProgress,
-      widget.completedDays[date],
-    );
+  Widget _dateChoice(BuildContext context, DateTime date, DateTime today) {
+    final (_, _, status) = _dayProgress(date, today);
     return Semantics(
       selected: date == _selectedDate,
       child: TextButton(
         style: sudokuChoiceButtonStyle,
         onPressed: () => Navigator.pop(context, date),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: _column(
+          0,
+          [
             Text(MaterialLocalizations.of(context).formatFullDate(date)),
             if (status != null) Text(status),
           ],
+          alignment: CrossAxisAlignment.start,
+          size: MainAxisSize.min,
         ),
       ),
     );
   }
 
+  (bool, String?, String?) _dayProgress(DateTime date, DateTime today) {
+    final active = DateUtils.isSameDay(date, widget.currentDaily);
+    final time = widget.completedDays[date];
+    return (active, time, _dailyStatus(date == today, active, time));
+  }
+
+  void _moveMonth(_Month month, int step) {
+    final first = month.shift(step);
+    setState(() {
+      _selectedDate = DateUtils.isSameMonth(first, month.today)
+          ? month.today
+          : step < 0
+          ? DateTime(first.year, first.month + 1, 0)
+          : first;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final month = DateTime(_selectedDate.year, _selectedDate.month);
-    final dayCount = DateUtils.getDaysInMonth(month.year, month.month);
+    final month = _Month(
+      _firstOfMonth(_selectedDate),
+      DateUtils.dateOnly(widget.now()),
+    );
     final actions = [
       if (theme.platform == TargetPlatform.android)
         _iconAction(
@@ -343,10 +230,7 @@ class _StitchHomeScreenState extends State<StitchHomeScreen> {
       ),
     );
     return _page((context, compact) {
-      final dense =
-          widget.canContinue &&
-          (month.weekday - DateTime.monday + dayCount) > 35 &&
-          !compact;
+      final dense = widget.canContinue && month.cellCount > 35 && !compact;
       Widget gameCard(
         String label,
         Widget content,
@@ -394,7 +278,7 @@ class _StitchHomeScreenState extends State<StitchHomeScreen> {
           ),
           key: const ValueKey('new-game-card'),
         ),
-        _calendarCard(month, dayCount, scroll: compact),
+        _calendar(month, compact),
       ]);
     }, fit: widget.canContinue);
   }
@@ -416,468 +300,104 @@ class _StitchHomeScreenState extends State<StitchHomeScreen> {
     ),
   );
 
-  void _moveMonth(int direction, DateTime today) {
-    final first = DateTime(_selectedDate.year, _selectedDate.month + direction);
-    final last = DateTime(first.year, first.month + 1, 0);
-    setState(() {
-      _selectedDate = DateUtils.isSameMonth(first, today)
-          ? today
-          : direction < 0
-          ? last
-          : first;
-    });
-  }
-
-  Widget _calendarCard(DateTime month, int dayCount, {required bool scroll}) {
-    const months = [
-      'JAN',
-      'FEB',
-      'MAR',
-      'APR',
-      'MAY',
-      'JUN',
-      'JUL',
-      'AUG',
-      'SEP',
-      'OCT',
-      'NOV',
-      'DEC',
+  Widget _calendar(_Month month, bool compact) {
+    final (active, time, status) = _dayProgress(_selectedDate, month.today);
+    final label = MaterialLocalizations.of(context)
+        .formatShortMonthDay(_selectedDate)
+        .toUpperCase();
+    final days = [
+      for (var day = 1; day <= month.days; day++) _day(month, day, compact),
     ];
-    final today = DateUtils.dateOnly(widget.now());
-    final offset = month.weekday - DateTime.monday;
-    final completed = widget.completedDays;
-    final current = widget.currentDaily;
-    final activeDay = current == null ? null : DateUtils.dateOnly(current);
-    final inProgress = activeDay == _selectedDate;
-    final clearTime = completed[_selectedDate];
-    final solved = clearTime != null;
-    final isToday = DateUtils.isSameDay(_selectedDate, today);
-    final dayLabel = _selectedDate.day.toString().padLeft(2, '0');
-    final dateStatus = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 4,
-      children: [
-        Text('${months[month.month - 1]} $dayLabel', style: _headline),
-        _CardLabel(
-          inProgress
-              ? Icons.timelapse
-              : solved
-              ? Icons.check_circle_outline
-              : Icons.today_outlined,
-          inProgress
-              ? 'IN PROGRESS'
-              : solved
-              ? 'SOLVED · $clearTime'
-              : isToday
-              ? 'TODAY'
-              : 'UNSOLVED',
+    return _section(
+      'DAILY',
+      _column(6, [
+        month.navigation(
+          month.numericLabel,
+          (step) => _moveMonth(month, step),
+          size: compact ? 48 : 32,
         ),
-      ],
-    );
-    final action = _Action(
-      key: const ValueKey('daily-action'),
-      label: inProgress
-          ? 'Continue'
-          : solved
-          ? 'Replay'
-          : 'Play',
-      playIcon: true,
-      minHeight: scroll ? kMinInteractiveDimension : 0,
-      onTap: _playDaily,
-    );
-    final previousMonth = _IconAction(
-      Icons.chevron_left,
-      'Previous month',
-      () => _moveMonth(-1, today),
-      size: scroll ? kMinInteractiveDimension : 28,
-      compactIcon: true,
-    );
-    final nextMonth = _IconAction(
-      Icons.chevron_right,
-      'Next month',
-      DateUtils.isSameMonth(month, today) ? null : () => _moveMonth(1, today),
-      size: scroll ? kMinInteractiveDimension : 28,
-      compactIcon: true,
-    );
-    final monthLabel = Text(
-      '${month.year}.${month.month.toString().padLeft(2, '0')}',
-      textAlign: TextAlign.center,
-      style: _mono.copyWith(color: _ink),
-    );
-    Widget dayTile(int day) => _calendarDay(
-      month,
-      day,
-      dayCount,
-      today,
-      completed,
-      activeDay,
-      height: scroll ? kMinInteractiveDimension : 40,
-    );
-
-    return _Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _CardHeader(
-            Icons.today_outlined,
-            'DAILY',
-            stackTrailing: scroll,
-            trailing: scroll
-                ? Column(
-                    spacing: 4,
-                    children: [
-                      monthLabel,
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        spacing: 2,
-                        runSpacing: 4,
-                        children: [previousMonth, nextMonth],
-                      ),
-                    ],
-                  )
-                : Row(
-                    spacing: 4,
-                    children: [previousMonth, monthLabel, nextMonth],
-                  ),
+        if (compact)
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [for (final day in days) SizedBox(width: 48, child: day)],
+          )
+        else
+          _column(3, [
+            _week([
+              for (final label in 'MTWTFSS'.split(''))
+                Text(label, textAlign: TextAlign.center),
+            ]),
+            for (var first = -month.offset; first < days.length; first += 7)
+              _week([
+                for (var index = first; index < first + 7; index++)
+                  index >= 0 && index < days.length
+                      ? days[index]
+                      : const SizedBox.shrink(),
+              ]),
+          ]),
+        _withAction(
+          _column(0, [
+            Text(label, style: Theme.of(context).textTheme.titleMedium),
+            Text(status ?? 'Unsolved'),
+          ], alignment: CrossAxisAlignment.start),
+          _playButton(
+            active
+                ? 'Continue'
+                : time != null
+                ? 'Replay'
+                : 'Play',
+            _playDaily,
+            key: const ValueKey('daily-action'),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: scroll
-                ? Wrap(
-                    spacing: 2,
-                    runSpacing: 4,
-                    children: [
-                      for (var day = 1; day <= dayCount; day++)
-                        SizedBox(
-                          width: kMinInteractiveDimension,
-                          child: dayTile(day),
-                        ),
-                    ],
-                  )
-                : Column(
-                    spacing: 4,
-                    children: [
-                      Row(
-                        spacing: 4,
-                        children: [
-                          for (final weekday in const [
-                            'M',
-                            'T',
-                            'W',
-                            'T',
-                            'F',
-                            'S',
-                            'S',
-                          ])
-                            Expanded(
-                              child: Text(
-                                weekday,
-                                textAlign: TextAlign.center,
-                                style: _mono,
-                              ),
-                            ),
-                        ],
-                      ),
-                      for (var week = 0; week * 7 < offset + dayCount; week++)
-                        Row(
-                          spacing: 4,
-                          children: [
-                            for (var column = 0; column < 7; column++)
-                              Expanded(
-                                child: dayTile(week * 7 + column - offset + 1),
-                              ),
-                          ],
-                        ),
-                    ],
-                  ),
-          ),
-          Container(
-            decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: _line)),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: scroll
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 8,
-                    children: [dateStatus, action],
-                  )
-                : Row(
-                    spacing: 12,
-                    children: [
-                      Expanded(child: dateStatus),
-                      SizedBox(width: 128, child: action),
-                    ],
-                  ),
-          ),
-        ],
-      ),
+          stacked: compact,
+        ),
+      ]),
     );
   }
 
-  Widget _calendarDay(
-    DateTime month,
-    int day,
-    int dayCount,
-    DateTime today,
-    Map<DateTime, String> completed,
-    DateTime? activeDay, {
-    required double height,
-  }) {
-    if (day < 1 || day > dayCount) return const SizedBox.shrink();
-    final date = DateTime(month.year, month.month, day);
-    final inProgress = date == activeDay;
-    final solved = !inProgress && completed.containsKey(date);
-    final isToday = date == today;
-    final future = date.isAfter(today);
+  Widget _day(_Month month, int day, bool compact) {
+    final date = month.date(day);
+    final (active, time, status) = _dayProgress(date, month.today);
     final selected = date == _selectedDate;
-    final status = _dailyStatus(isToday, inProgress, completed[date]);
-    final fill = inProgress
-        ? _raised
-        : solved
-        ? _mint
-        : isToday
-        ? _mintPanel
-        : future
-        ? _strip
-        : _raised;
-    final ink = inProgress
-        ? _amber
-        : solved
-        ? _darkInk
-        : isToday
-        ? _mint
-        : future
-        ? _muted
-        : _ink;
-    final border = selected || isToday || inProgress
-        ? Border.all(
-            color: inProgress
-                ? _amber
-                : solved
-                ? _ink
-                : _mint,
-            width: selected && (isToday || solved || inProgress) ? 2 : 1,
-          )
-        : null;
-
+    final enabled = day <= month.playableDays;
+    final colors = Theme.of(context).colorScheme;
+    final (background, foreground) = switch ((
+      active,
+      time != null,
+      date == month.today,
+    )) {
+      (true, _, _) => (colors.tertiaryContainer, colors.onTertiaryContainer),
+      (_, true, _) => (colors.primary, colors.onPrimary),
+      (_, _, true) => (colors.primaryContainer, colors.onPrimaryContainer),
+      _ => (colors.surfaceContainerHigh, colors.onSurface),
+    };
+    void select() => setState(() => _selectedDate = date);
     return Semantics(
       button: true,
+      enabled: enabled,
       selected: selected,
-      enabled: !future,
       label: MaterialLocalizations.of(context).formatFullDate(date),
       value: status,
-      child: Material(
-        color: fill,
-        child: InkWell(
-          onTap: future ? null : () => setState(() => _selectedDate = date),
-          child: SizedBox(
-            height: height,
-            child: Ink(
-              decoration: BoxDecoration(border: border),
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '$day',
-                        textAlign: TextAlign.center,
-                        style: _mono.copyWith(color: ink),
-                        semanticsLabel: '',
-                      ),
-                    ),
-                  ),
-                  if (inProgress)
-                    const Positioned(
-                      bottom: 2,
-                      child: ColoredBox(
-                        color: _amber,
-                        child: SizedBox(width: 10, height: 2),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+      onTap: enabled ? select : null,
+      excludeSemantics: true,
+      child: TextButton(
+        onPressed: enabled ? select : null,
+        style: TextButton.styleFrom(
+          foregroundColor: foreground,
+          backgroundColor: background,
+          disabledBackgroundColor: colors.surfaceContainerLow,
+          minimumSize: Size(0, compact ? 48 : 36),
+          maximumSize: compact ? const Size(48, 48) : null,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: EdgeInsets.zero,
+          side: selected ? BorderSide(color: colors.outline, width: 2) : null,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
+        child: FittedBox(fit: BoxFit.scaleDown, child: Text('$day')),
       ),
     );
   }
-}
-
-String? _dailyStatus(bool today, bool inProgress, String? completedTime) {
-  final parts = [
-    if (today) 'Today',
-    if (inProgress)
-      'In progress'
-    else if (completedTime != null)
-      'Solved, $completedTime',
-  ];
-  return parts.isEmpty ? null : parts.join(', ');
-}
-
-class _Card extends StatelessWidget {
-  const _Card({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: _panel,
-      border: Border.all(color: _line),
-    ),
-    child: child,
-  );
-}
-
-class _CardHeader extends StatelessWidget {
-  const _CardHeader(
-    this.icon,
-    this.label, {
-    this.trailing,
-    this.stackTrailing = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final Widget? trailing;
-  final bool stackTrailing;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: EdgeInsets.symmetric(
-      horizontal: 12,
-      vertical: trailing == null ? 8 : 4,
-    ),
-    decoration: const BoxDecoration(
-      color: _strip,
-      border: Border(bottom: BorderSide(color: _line)),
-    ),
-    child: stackTrailing
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 4,
-            children: [_CardLabel(icon, label), ?trailing],
-          )
-        : Row(
-            children: [
-              Expanded(child: _CardLabel(icon, label)),
-              ?trailing,
-            ],
-          ),
-  );
-}
-
-class _CardLabel extends StatelessWidget {
-  const _CardLabel(this.icon, this.label);
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    spacing: 4,
-    children: [
-      Icon(icon, color: _mint, size: 14),
-      Flexible(child: Text(label, style: _mono)),
-    ],
-  );
-}
-
-class _Action extends StatelessWidget {
-  const _Action({
-    super.key,
-    required this.label,
-    required this.onTap,
-    this.playIcon = false,
-    this.primary = true,
-    this.minHeight = 0,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final bool playIcon;
-  final bool primary;
-  final double minHeight;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = primary ? _darkInk : _ink;
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: minHeight),
-      child: SizedBox(
-        child: Material(
-          color: primary ? _mint : _strip,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(2),
-            side: BorderSide(color: primary ? _mint : _line),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Semantics(
-            button: true,
-            child: InkWell(
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 9,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  spacing: 4,
-                  children: [
-                    if (playIcon)
-                      Icon(Icons.play_arrow, color: color, size: 20),
-                    Flexible(
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: _label.copyWith(color: color),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _IconAction extends StatelessWidget {
-  const _IconAction(
-    this.icon,
-    this.label,
-    this.onTap, {
-    this.size = kMinInteractiveDimension,
-    this.compactIcon = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-  final double size;
-  final bool compactIcon;
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: IconButton(
-      onPressed: onTap,
-      tooltip: label,
-      padding: EdgeInsets.zero,
-      color: compactIcon ? _muted : _ink,
-      disabledColor: _muted.withValues(alpha: 0.45),
-      iconSize: compactIcon ? 16 : 20,
-      icon: Icon(icon),
-    ),
-  );
 }
 
 Widget _logo(double width) => Image.asset(
@@ -949,6 +469,9 @@ Widget _column(
   children: children,
 );
 
+Widget _week(List<Widget> days) =>
+    Row(spacing: 3, children: [for (final day in days) Expanded(child: day)]);
+
 Widget _playButton(String label, VoidCallback onPressed, {Key? key}) =>
     FilledButton(
       key: key,
@@ -956,6 +479,74 @@ Widget _playButton(String label, VoidCallback onPressed, {Key? key}) =>
       style: FilledButton.styleFrom(minimumSize: const Size(88, 48)),
       child: Text(label, textAlign: TextAlign.center),
     );
+
+String? _dailyStatus(bool today, bool inProgress, String? completedTime) {
+  final parts = [
+    if (today) 'Today',
+    if (inProgress)
+      'In progress'
+    else if (completedTime != null)
+      'Solved, $completedTime',
+  ];
+  return parts.isEmpty ? null : parts.join(', ');
+}
+
+DateTime _firstOfMonth(DateTime date) => DateTime(date.year, date.month);
+
+class _Month {
+  _Month(this.first, this.today)
+    : days = DateUtils.getDaysInMonth(first.year, first.month);
+
+  final DateTime first;
+  final DateTime today;
+  final int days;
+
+  bool get isCurrent => DateUtils.isSameMonth(first, today);
+  int get playableDays => isCurrent
+      ? today.day
+      : first.isAfter(today)
+      ? 0
+      : days;
+  int get offset => first.weekday - DateTime.monday;
+  int get cellCount => offset + days;
+  String get numericLabel =>
+      '${first.year}.${first.month.toString().padLeft(2, '0')}';
+
+  DateTime date(int day) => DateTime(first.year, first.month, day);
+  DateTime shift(int step) => DateTime(first.year, first.month + step);
+
+  Widget navigation(
+    String label,
+    ValueChanged<int> move, {
+    double size = kMinInteractiveDimension,
+    bool picker = false,
+  }) {
+    final previous = _iconAction(
+      Icons.chevron_left,
+      'Previous month',
+      () => move(-1),
+      size: size,
+    );
+    final next = _iconAction(
+      Icons.chevron_right,
+      'Next month',
+      isCurrent ? null : () => move(1),
+      size: size,
+    );
+    final heading = Text(label, textAlign: TextAlign.center);
+    if (picker) {
+      return _column(4, [
+        heading,
+        Wrap(alignment: WrapAlignment.spaceBetween, children: [previous, next]),
+      ]);
+    }
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [previous, heading, next],
+    );
+  }
+}
 
 Widget _iconAction(
   IconData icon,
