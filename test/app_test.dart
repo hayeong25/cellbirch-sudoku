@@ -563,9 +563,24 @@ void main() {
 
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Timer'));
-    await tester.tap(find.text('Timer'));
-    await tester.pumpAndSettle();
+    final timer = find.text('Timer');
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.ensureVisible(timer);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(timer),
+        isSemantics(hasToggledState: true, isToggled: false),
+      );
+      await tester.tap(timer);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(timer),
+        isSemantics(hasToggledState: true, isToggled: true),
+      );
+    } finally {
+      semantics.dispose();
+    }
     await tester.tap(find.byTooltip('Back to Home'));
     await tester.pumpAndSettle();
 

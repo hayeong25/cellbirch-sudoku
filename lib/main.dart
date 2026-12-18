@@ -550,33 +550,25 @@ class _SudokuHomeState extends State<_SudokuHome> with WidgetsBindingObserver {
   );
 
   void _openSettings() => _openPage(
-    (_) => StatefulBuilder(
-      builder: (context, setPageState) => StitchSettingsScreen(
-        version: _appVersion,
-        enabled: _enabled,
-        onToggle: (setting) {
-          setPageState(() {
-            if (!_enabled.remove(setting)) _enabled.add(setting);
-            _profile.enabledSettings = _enabled
-                .map((item) => item.name)
-                .toSet();
-            _applySettings();
-          });
-          unawaited(_saveProfile(settings: true));
-        },
-        onResetStats: () {
-          setState(() {
-            _profile.bestTimes.clear();
-            _profile.completedDays.clear();
-          });
-          unawaited(_saveProfile(settings: true));
-        },
-        onBack: Navigator.of(context).pop,
-        onPrivacy: () => showPrivacyDialog(
-          context,
-          anchorPoint: sudokuDialogAnchor(context),
-        ),
-      ),
+    (context) => StitchSettingsScreen(
+      version: _appVersion,
+      enabled: _enabled,
+      onToggle: (setting) {
+        if (!_enabled.remove(setting)) _enabled.add(setting);
+        _profile.enabledSettings = _enabled.map((item) => item.name).toSet();
+        _applySettings();
+        unawaited(_saveProfile(settings: true));
+      },
+      onResetStats: () {
+        setState(() {
+          _profile.bestTimes.clear();
+          _profile.completedDays.clear();
+        });
+        unawaited(_saveProfile(settings: true));
+      },
+      onBack: Navigator.of(context).pop,
+      onPrivacy: () =>
+          showPrivacyDialog(context, anchorPoint: sudokuDialogAnchor(context)),
     ),
   );
 
