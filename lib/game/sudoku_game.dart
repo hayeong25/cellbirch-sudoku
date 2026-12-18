@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 const sudokuHistoryLimit = 200;
 const sudokuMoveGroupLimit = 21;
 
@@ -24,20 +26,16 @@ final class SudokuMove {
 
 final class SudokuGame {
   SudokuGame({
-    required String puzzleId,
+    required this.puzzleId,
     required List<int> givens,
     required List<int> values,
     required List<int> notes,
     List<SudokuMove> history = const [],
-    bool historyWasDamaged = false,
-  }) : this._(
-         puzzleId,
-         List.unmodifiable(givens),
-         List.unmodifiable(values),
-         List.unmodifiable(notes),
-         List.unmodifiable(history),
-         historyWasDamaged,
-       );
+    this.historyWasDamaged = false,
+  }) : givens = List.unmodifiable(givens),
+       values = List.unmodifiable(values),
+       notes = List.unmodifiable(notes),
+       history = List.unmodifiable(history);
 
   SudokuGame._(
     this.puzzleId,
@@ -55,22 +53,24 @@ final class SudokuGame {
   final List<SudokuMove> history;
   final bool historyWasDamaged;
 
+  static const _digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+  static const _coordinates = [_row, _column, _box];
+
   static final _units = [
-    for (var unit = 0; unit < 9; unit++) ...[
-      List.generate(9, (column) => unit * 9 + column),
-      List.generate(9, (row) => row * 9 + unit),
-      List.generate(
-        9,
-        (offset) =>
-            unit ~/ 3 * 27 + unit % 3 * 3 + offset ~/ 3 * 9 + offset % 3,
-      ),
-    ],
+    for (var unit = 0; unit < 9; unit++)
+      for (final coordinate in _coordinates)
+        [
+          for (var cell = 0; cell < 81; cell++)
+            if (coordinate(cell) == unit) cell,
+        ],
   ];
 
+  static int _row(int cell) => cell ~/ 9;
+  static int _column(int cell) => cell % 9;
+  static int _box(int cell) => cell ~/ 27 * 3 + _column(cell) ~/ 3;
+
   static bool sharesUnit(int first, int second) =>
-      first ~/ 9 == second ~/ 9 ||
-      first % 9 == second % 9 ||
-      (first ~/ 27 == second ~/ 27 && first % 9 ~/ 3 == second % 9 ~/ 3);
+      _coordinates.any((coordinate) => coordinate(first) == coordinate(second));
 
   Set<int> get conflicts {
     final conflicts = <int>{};
@@ -94,7 +94,7 @@ final class SudokuGame {
 
   bool get hasProgress =>
       history.isNotEmpty ||
-      !_sameItems(values, givens) ||
+      !listEquals(values, givens) ||
       notes.any((note) => note != 0);
 
   SudokuGame input(
@@ -104,11 +104,10 @@ final class SudokuGame {
     bool clearPeerNotes = false,
   }) {
     if (!_canEdit(cell) || digit < 1 || digit > 9) return this;
-    if (!noteMode) {
-      return _edit(cell, digit, 0, clearPeerNotes: clearPeerNotes);
-    }
-    if (values[cell] != 0) return this;
-    return _edit(cell, 0, notes[cell] ^ (1 << digit));
+    if (noteMode && values[cell] != 0) return this;
+    return noteMode
+        ? _edit(cell, 0, notes[cell] ^ (1 << digit))
+        : _edit(cell, digit, 0, clearPeerNotes: clearPeerNotes);
   }
 
   SudokuGame erase(int cell) => _canEdit(cell) ? _edit(cell, 0, 0) : this;
@@ -135,18 +134,17 @@ final class SudokuGame {
 
     bool fill() {
       var next = -1;
-      var options = <int>[];
+      var options = const <int>[];
       for (var cell = 0; cell < board.length; cell++) {
         if (board[cell] != 0) continue;
-        final used = {
-          for (final unit in _units)
-            if (unit.contains(cell))
-              for (final peer in unit) board[peer],
-        };
-        final available = [
-          for (var digit = 1; digit <= 9; digit++)
-            if (!used.contains(digit)) digit,
-        ];
+        final used = _units
+            .where((unit) => unit.contains(cell))
+            .expand((unit) => unit)
+            .map((peer) => board[peer])
+            .toSet();
+        final available = _digits
+            .where((digit) => !used.contains(digit))
+            .toList();
         if (available.isEmpty) return false;
         if (next == -1 || available.length < options.length) {
           next = cell;
@@ -205,14 +203,11 @@ final class SudokuGame {
       SudokuMove(cell, values[cell], notes[cell], groupSize: moves.length + 1),
     );
     final minimumStart = history.length + moves.length - sudokuHistoryLimit;
-    var start = 0;
-    if (minimumStart > 0) {
-      start = history.length;
-      while (start > minimumStart) {
-        final groupStart = start - history[start - 1].groupSize;
-        if (groupStart < minimumStart) break;
-        start = groupStart;
-      }
+    var start = minimumStart <= 0 ? 0 : history.length;
+    while (start > 0 && start > minimumStart) {
+      final groupStart = start - history[start - 1].groupSize;
+      if (groupStart < minimumStart) break;
+      start = groupStart;
     }
     return copyWith(
       values: values.toList()..[cell] = value,
@@ -226,10 +221,10 @@ final class SudokuGame {
       identical(this, other) ||
       other is SudokuGame &&
           puzzleId == other.puzzleId &&
-          _sameItems(givens, other.givens) &&
-          _sameItems(values, other.values) &&
-          _sameItems(notes, other.notes) &&
-          _sameItems(history, other.history) &&
+          listEquals(givens, other.givens) &&
+          listEquals(values, other.values) &&
+          listEquals(notes, other.notes) &&
+          listEquals(history, other.history) &&
           historyWasDamaged == other.historyWasDamaged;
 
   @override
@@ -241,13 +236,4 @@ final class SudokuGame {
     Object.hashAll(history),
     historyWasDamaged,
   );
-}
-
-bool _sameItems<T>(List<T> first, List<T> second) {
-  if (identical(first, second)) return true;
-  if (first.length != second.length) return false;
-  for (var index = 0; index < first.length; index++) {
-    if (first[index] != second[index]) return false;
-  }
-  return true;
 }
